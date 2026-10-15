@@ -930,7 +930,6 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
             cumplimiento = round(n["monto"] / pres * 100, 1)
             n["presupuesto"] = round(pres, 2)
             n["cumplimiento_pct"] = cumplimiento
-            n["texto"] += f" Presupuesto del mes: ${pres:,.0f} ({cumplimiento:.0f}% cumplido)."
         else:
             n["presupuesto"] = None
             n["cumplimiento_pct"] = None
@@ -1156,22 +1155,18 @@ def build_narrativa_mensual(df, meses_ordenados, hay_litros, hay_numfact):
             if not por_cliente.empty:
                 top_cli = por_cliente.idxmax()
 
-        n_clientes = d["cliente"].nunique()
-        n_facturas = d["numfact"].nunique() if hay_numfact else len(d)
-
-        texto = f"${total:,.0f} en ventas"
+        # Linea corta tipo tarjeta: solo lo que la tabla de arriba no muestra ya
+        # (crecimiento %, producto/cliente lider). Nada de monto/litros/clientes/
+        # facturas, eso ya esta en "Ventas mes a mes".
+        partes = []
         if crecimiento_mes is not None:
-            texto += f", {'un alza' if crecimiento_mes >= 0 else 'una baja'} de {abs(crecimiento_mes):.1f}% vs el mes anterior"
-        etiqueta_transacciones = "facturas" if hay_numfact else "ventas"
-        texto += f". {n_clientes} clientes activos y {n_facturas} {etiqueta_transacciones}."
+            signo = "+" if crecimiento_mes >= 0 else ""
+            partes.append(f"{signo}{crecimiento_mes:.1f}% vs mes anterior")
         if top_prod:
-            texto += f" El producto más vendido fue {top_prod}."
+            partes.append(f"Producto líder: {top_prod}")
         if top_cli:
-            texto += f" El cliente que más compró fue {top_cli}."
-        if hay_litros:
-            litros_mes = d["cantidad_litros"].sum()
-            if litros_mes:
-                texto += f" Se vendieron {litros_mes:,.0f} litros en total."
+            partes.append(f"Cliente líder: {top_cli}")
+        texto = " · ".join(partes) if partes else "Primer mes con datos."
 
         narrativas.append({
             "mes": mes,
