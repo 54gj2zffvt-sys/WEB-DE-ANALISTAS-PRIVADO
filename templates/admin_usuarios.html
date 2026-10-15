@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Usuarios · Dashboard de Ventas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>Gestión de usuarios<br><small>Dashboard de Ventas</small></div>
+  </div>
+  <div class="who">
+    <a class="link" href="{{ url_for('index') }}">← Volver al dashboard</a>
+  </div>
+</div>
+
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, msg in messages %}
+      <div class="flash {{ category }}">{{ msg }}</div>
+    {% endfor %}
+  {% endwith %}
+
+  <div class="card">
+    <h2>Nuevo empleado</h2>
+    <form method="post" action="{{ url_for('admin_usuarios') }}" class="upload-row">
+      <input type="hidden" name="accion" value="crear">
+      <div>
+        <label>Nombre completo</label>
+        <input type="text" name="nombre" placeholder="Ej. Juan Pérez">
+      </div>
+      <div>
+        <label>Usuario (debe coincidir EXACTO con el nombre en la columna "Vendedor" del Excel, si quieres que vea solo sus ventas)</label>
+        <input type="text" name="username" required placeholder="Ej. Juan Perez">
+      </div>
+      <div>
+        <label>Contraseña</label>
+        <input type="text" name="password" required placeholder="Clave temporal">
+      </div>
+      <div>
+        <label>Rol</label>
+        <select name="rol">
+          <option value="empleado">Empleado (solo ve sus propias ventas / dashboard)</option>
+          <option value="admin">Administrador (ve todo, puede subir y borrar datos)</option>
+        </select>
+      </div>
+      <button type="submit" class="btn">Crear usuario <span class="icon-circle">+</span></button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Usuarios actuales</h2>
+    <div class="admin-table-wrap">
+      <table>
+        <tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th></th></tr>
+        {% for u in usuarios %}
+        <tr>
+          <td>{{ u.username }}</td>
+          <td>{{ u.nombre or '—' }}</td>
+          <td><span class="role-pill {{ u.rol }}">{{ u.rol }}</span></td>
+          <td><span class="estado-pill {{ 'activo' if u.activo else 'inactivo' }}">{{ 'Activo' if u.activo else 'Inactivo' }}</span></td>
+          <td style="white-space:nowrap;">
+            {% if u.id|string != current_user.id|string %}
+            <form class="inline-form" method="post" action="{{ url_for('admin_usuarios') }}">
+              <input type="hidden" name="accion" value="toggle">
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <button type="submit" class="icon-btn">{{ 'Desactivar' if u.activo else 'Activar' }}</button>
+            </form>
+            <form class="inline-form" method="post" action="{{ url_for('admin_usuarios') }}" onsubmit="return confirm('¿Eliminar a {{ u.username }}?');">
+              <input type="hidden" name="accion" value="eliminar">
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <button type="submit" class="icon-btn">Eliminar</button>
+            </form>
+            {% else %}
+            <span style="color:var(--muted);font-size:0.75rem;">(tú)</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+</main>
+</body>
+</html>

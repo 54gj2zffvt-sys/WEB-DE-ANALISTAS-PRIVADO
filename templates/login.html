@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Iniciar sesión · Dashboard de Ventas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-shell">
+    <div class="auth-core">
+      <span class="eyebrow">Acceso privado</span>
+      <h1>Dashboard de Ventas</h1>
+      <p class="sub">Ingresa con el usuario y clave que te dieron.</p>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, msg in messages %}
+          <div class="flash {{ category }}">{{ msg }}</div>
+        {% endfor %}
+      {% endwith %}
+
+      <form method="post" action="{{ url_for('login') }}">
+        <div>
+          <label>Usuario</label>
+          <input type="text" name="username" autocomplete="username" required autofocus>
+        </div>
+        <div>
+          <label>Contraseña</label>
+          <input type="password" name="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn block">
+          Entrar <span class="icon-circle">→</span>
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+</body>
+</html>
