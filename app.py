@@ -791,19 +791,42 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         return None
 
     meses_ordenados = sorted(df["anio_mes"].unique())
-    mes_actual = mes_sel if mes_sel in meses_ordenados else meses_ordenados[-1]
+    anios_disponibles = sorted({m[:4] for m in meses_ordenados})
+
+    # Si el selector trae "A2025" (año completo), se activa el modo "año completo":
+    # las mismas variables (df_actual/df_anterior/df_historico) representan el año
+    # entero en vez de un solo mes, y el resto de la funcion no necesita cambiar.
+    es_anual = False
+    anio_sel = None
+    if mes_sel and re.match(r"^A\d{4}$", mes_sel) and mes_sel[1:] in anios_disponibles:
+        es_anual = True
+        anio_sel = mes_sel[1:]
+        mes_actual = max(m for m in meses_ordenados if m.startswith(anio_sel))
+    else:
+        mes_actual = mes_sel if mes_sel in meses_ordenados else meses_ordenados[-1]
+
     idx_actual = meses_ordenados.index(mes_actual)
     mes_anterior = meses_ordenados[idx_actual - 1] if idx_actual > 0 else None
 
-    # anio_actual y trimestre_actual se derivan del mes seleccionado (no siempre el ultimo),
-    # para que el bloque de categorias/bodega por trimestre/anio coincida con el mes elegido.
+    # anio_actual y trimestre_actual se derivan del mes (o del año elegido en modo anual),
+    # para que el bloque de categorias/bodega por trimestre/anio coincida con lo seleccionado.
     anio_actual = mes_actual[:4]
     mes_num_actual = int(mes_actual[5:7])
     trimestre_actual = f"{anio_actual}-T{((mes_num_actual - 1) // 3) + 1}"
 
-    df_actual = df[df["anio_mes"] == mes_actual]
-    df_anterior = df[df["anio_mes"] == mes_anterior] if mes_anterior else pd.DataFrame(columns=df.columns)
-    df_historico = df[df["anio_mes"] != mes_actual]
+    if es_anual:
+        anio_anterior = str(int(anio_sel) - 1)
+        df_actual = df[df["anio_mes"].str.startswith(anio_sel)]
+        df_anterior = df[df["anio_mes"].str.startswith(anio_anterior)]
+        df_historico = df[~df["anio_mes"].str.startswith(anio_sel)]
+        periodo_actual_label = f"Año {anio_sel}"
+        comparativo_label = "año anterior"
+    else:
+        df_actual = df[df["anio_mes"] == mes_actual]
+        df_anterior = df[df["anio_mes"] == mes_anterior] if mes_anterior else pd.DataFrame(columns=df.columns)
+        df_historico = df[df["anio_mes"] != mes_actual]
+        periodo_actual_label = nombre_mes(mes_actual)
+        comparativo_label = "mes anterior"
 
     total_mes = df_actual["monto"].sum()
     total_anterior = df_anterior["monto"].sum() if not df_anterior.empty else None
@@ -926,7 +949,9 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     cumplimiento_anio_actual = (
         round(total_anio_actual / presupuesto_anio_actual * 100, 1) if presupuesto_anio_actual else None
     )
-    presupuesto_mes_actual = presupuestos_mes.get(mes_actual)
+    # En modo "año completo" el presupuesto del mes no aplica (se compararia el año
+    # entero contra el presupuesto de un solo mes), ya con "% presupuesto {anio}" alcanza.
+    presupuesto_mes_actual = None if es_anual else presupuestos_mes.get(mes_actual)
     cumplimiento_mes_actual = (
         round(total_mes / presupuesto_mes_actual * 100, 1) if presupuesto_mes_actual else None
     )
@@ -939,30 +964,32 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     concentracion_clientes = (top5_clientes_monto / total_mes * 100) if total_mes else 0
 
     tendencia_productos = []
-    if mes_anterior:
-        piv = (
-            df[df["anio_mes"].isin([mes_anterior, mes_actual])]
-            .groupby(["producto", "anio_mes"])["monto"]
-            .sum()
-            .unstack(fill_value=0)
-        )
-        if mes_actual in piv.columns and mes_anterior in piv.columns:
-            piv["delta"] = piv[mes_actual] - piv[mes_anterior]
-            en_declive = piv[piv["delta"] < 0].sort_values("delta").head(5)
-            en_alza = piv[piv["delta"] > 0].sort_values("delta", ascending=False).head(5)
-            tendencia_productos = {
-                "declive": [
-                    {"producto": idx, "delta": round(row["delta"], 2)}
-                    for idx, row in en_declive.iterrows()
-                ],
-                "alza": [
-                    {"producto": idx, "delta": round(row["delta"], 2)}
-                    for idx, row in en_alza.iterrows()
-                ],
-            }
+    if not df_anterior.empty:
+        piv = pd.concat(
+            [
+                df_actual.groupby("producto")["monto"].sum().rename("actual"),
+                df_anterior.groupby("producto")["monto"].sum().rename("anterior"),
+            ],
+            axis=1,
+        ).fillna(0)
+        piv["delta"] = piv["actual"] - piv["anterior"]
+        en_declive = piv[piv["delta"] < 0].sort_values("delta").head(5)
+        en_alza = piv[piv["delta"] > 0].sort_values("delta", ascending=False).head(5)
+        tendencia_productos = {
+            "declive": [
+                {"producto": idx, "delta": round(row["delta"], 2)}
+                for idx, row in en_declive.iterrows()
+            ],
+            "alza": [
+                {"producto": idx, "delta": round(row["delta"], 2)}
+                for idx, row in en_alza.iterrows()
+            ],
+        }
 
     insights = build_insights(
-        mes_actual=mes_actual,
+        periodo_nombre=periodo_actual_label,
+        comparativo_label=comparativo_label,
+        es_anual=es_anual,
         total_mes=total_mes,
         crecimiento=crecimiento,
         concentracion_productos=concentracion_productos,
@@ -977,6 +1004,11 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
 
     return {
         "mes_actual": mes_actual,
+        "es_anual": es_anual,
+        "anio_sel": anio_sel,
+        "periodo_actual_label": periodo_actual_label,
+        "comparativo_label": comparativo_label,
+        "anios_disponibles": anios_disponibles,
         "total_mes": round(total_mes, 2),
         "total_general": round(total_general, 2),
         "hay_litros": bool(hay_litros),
@@ -1154,42 +1186,45 @@ def build_narrativa_mensual(df, meses_ordenados, hay_litros, hay_numfact):
 def build_insights(**k):
     insights = []
 
-    mes_actual_nombre = nombre_mes(k["mes_actual"])
+    periodo = k["periodo_nombre"]
+    comparativo = k["comparativo_label"]
+    palabra_periodo = "año" if k["es_anual"] else "mes"
+
     if k["crecimiento"] is not None:
         if k["crecimiento"] >= 0:
             insights.append(
-                f"Las ventas de {mes_actual_nombre} subieron {k['crecimiento']:.1f}% respecto al mes anterior."
+                f"Las ventas de {periodo} subieron {k['crecimiento']:.1f}% respecto al {comparativo}."
             )
         else:
             insights.append(
-                f"Las ventas de {mes_actual_nombre} cayeron {abs(k['crecimiento']):.1f}% respecto al mes anterior. "
-                "Vale la pena revisar qué pasó este mes."
+                f"Las ventas de {periodo} cayeron {abs(k['crecimiento']):.1f}% respecto al {comparativo}. "
+                f"Vale la pena revisar qué pasó este {palabra_periodo}."
             )
 
     if k["concentracion_productos"] >= 60 and not k["top_productos"].empty:
         nombres = ", ".join(k["top_productos"]["producto"].head(3).tolist())
         insights.append(
-            f"Alta concentración: el {k['concentracion_productos']:.0f}% de las ventas del mes depende de solo "
+            f"Alta concentración: el {k['concentracion_productos']:.0f}% de las ventas del {palabra_periodo} depende de solo "
             f"3 productos ({nombres}). Si alguno falla o se agota, el impacto en ventas sería grande."
         )
 
     if k["concentracion_clientes"] >= 50 and not k["top_clientes"].empty:
         nombres = ", ".join(k["top_clientes"]["cliente"].head(3).tolist())
         insights.append(
-            f"Dependencia de pocos clientes: el {k['concentracion_clientes']:.0f}% de las ventas del mes viene de "
+            f"Dependencia de pocos clientes: el {k['concentracion_clientes']:.0f}% de las ventas del {palabra_periodo} viene de "
             f"tus 5 clientes principales (encabezados por {nombres}). Conviene cuidarlos y a la vez diversificar la cartera."
         )
 
     if k["clientes_inactivos"]:
         top_perdidos = ", ".join(c["cliente"] for c in k["clientes_inactivos"][:3])
         insights.append(
-            f"{len(k['clientes_inactivos'])} clientes que compraban antes no compraron este mes, entre ellos "
+            f"{len(k['clientes_inactivos'])} clientes que compraban antes no compraron este {palabra_periodo}, entre ellos "
             f"{top_perdidos}. Un recordatorio o seguimiento comercial podría recuperarlos."
         )
 
     if k["clientes_nuevos"]:
         insights.append(
-            f"Este mes llegaron {len(k['clientes_nuevos'])} clientes nuevos. Vale la pena identificar cómo te encontraron "
+            f"Este {palabra_periodo} llegaron {len(k['clientes_nuevos'])} clientes nuevos. Vale la pena identificar cómo te encontraron "
             "para repetir ese canal."
         )
 
@@ -1197,10 +1232,10 @@ def build_insights(**k):
     if tp:
         if tp.get("declive"):
             nombres = ", ".join(p["producto"] for p in tp["declive"][:3])
-            insights.append(f"Productos que más bajaron vs el mes anterior: {nombres}.")
+            insights.append(f"Productos que más bajaron vs el {comparativo}: {nombres}.")
         if tp.get("alza"):
             nombres = ", ".join(p["producto"] for p in tp["alza"][:3])
-            insights.append(f"Productos que más subieron vs el mes anterior: {nombres}.")
+            insights.append(f"Productos que más subieron vs el {comparativo}: {nombres}.")
 
     resumen = k["resumen_mensual"]
     if len(resumen) >= 3:
@@ -1252,10 +1287,11 @@ def build_pdf_report(data, user):
     elems.append(Paragraph(f"Generado el {datetime.now().strftime('%d/%m/%Y %H:%M')}", normal))
     elems.append(Spacer(1, 12))
 
-    elems.append(Paragraph(f"Resumen de {nombre_mes(data['mes_actual'])}", h2_style))
-    elems.append(Paragraph(f"Ventas del mes: ${data['total_mes']:,.0f}", normal))
+    etiqueta_ventas = "Ventas del año" if data["es_anual"] else "Ventas del mes"
+    elems.append(Paragraph(f"Resumen de {data['periodo_actual_label']}", h2_style))
+    elems.append(Paragraph(f"{etiqueta_ventas}: ${data['total_mes']:,.0f}", normal))
     if data["crecimiento"] is not None:
-        elems.append(Paragraph(f"Vs. mes anterior: {data['crecimiento']:+.1f}%", normal))
+        elems.append(Paragraph(f"Vs. {data['comparativo_label']}: {data['crecimiento']:+.1f}%", normal))
     elems.append(Paragraph(f"Clientes activos: {data['n_clientes_mes']}", normal))
     if data["hay_litros"]:
         elems.append(Paragraph(f"Litros vendidos: {data['total_litros_mes']:,.0f} L", normal))
@@ -1293,30 +1329,30 @@ def build_pdf_report(data, user):
     tabla("Ventas mes a mes", encabezados_mes, filas_mes)
 
     tabla(
-        "Top productos del mes",
+        f"Top productos de {data['periodo_actual_label']}",
         ["Producto", "Cantidad", "Monto"],
         [[p["producto"], f"{p['cantidad']:,.0f}", f"${p['monto']:,.0f}"] for p in data["top_productos"]],
     )
     if data.get("categorias_mes"):
         tabla(
-            "% Facturación por categoría (del mes)",
+            f"% Facturación por categoría ({data['periodo_actual_label']})",
             ["Categoría", "%", "Monto"],
             [[c["label"], f"{c['pct']:.1f}%", f"${c['monto']:,.0f}"] for c in data["categorias_mes"]],
         )
     if data.get("bodegas_mes"):
         tabla(
-            "Resumen por bodega (del mes)",
+            f"Resumen por bodega ({data['periodo_actual_label']})",
             ["Bodega", "%", "Monto"],
             [[b["label"], f"{b['pct']:.1f}%", f"${b['monto']:,.0f}"] for b in data["bodegas_mes"]],
         )
     tabla(
-        "Top clientes del mes",
+        f"Top clientes de {data['periodo_actual_label']}",
         ["Cliente", "Facturas", "Monto"],
         [[c["cliente"], c["compras"], f"${c['monto']:,.0f}"] for c in data["top_clientes"]],
     )
     if data["clientes_inactivos"]:
         tabla(
-            "Clientes que no compraron este mes",
+            f"Clientes que no compraron en {data['periodo_actual_label']}",
             ["Cliente", "Histórico"],
             [[c["cliente"], f"${c['monto_historico']:,.0f}"] for c in data["clientes_inactivos"]],
         )

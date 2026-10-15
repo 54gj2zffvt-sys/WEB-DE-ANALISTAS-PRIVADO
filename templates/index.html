@@ -117,22 +117,25 @@
         <form method="get" action="{{ url_for('index') }}" class="filter-row" style="margin:0;">
           <label style="margin:0;">Mes</label>
           <select name="mes" onchange="this.form.submit()">
+            {% for anio in data.anios_disponibles|reverse %}
+            <option value="A{{ anio }}" {{ 'selected' if data.es_anual and anio == data.anio_sel else '' }}>Año {{ anio }} completo</option>
+            {% endfor %}
             {% for m in data.meses_disponibles %}
-            <option value="{{ m.valor }}" {{ 'selected' if m.valor == data.mes_actual else '' }}>{{ m.nombre }}</option>
+            <option value="{{ m.valor }}" {{ 'selected' if not data.es_anual and m.valor == data.mes_actual else '' }}>{{ m.nombre }}</option>
             {% endfor %}
           </select>
           {% if bodega_sel %}<input type="hidden" name="bodega" value="{{ bodega_sel }}">{% endif %}
           {% if vendedor_sel and current_user.rol == 'admin' %}<input type="hidden" name="vendedor" value="{{ vendedor_sel }}">{% endif %}
         </form>
-        <a href="{{ url_for('export_pdf', bodega=bodega_sel, mes=data.mes_actual) }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
+        <a href="{{ url_for('export_pdf', bodega=bodega_sel, mes=(('A' ~ data.anio_sel) if data.es_anual else data.mes_actual)) }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
       </div>
       <div class="kpis">
         <div class="kpi-shell"><div class="kpi-core">
-          <div class="label">Ventas del mes</div>
+          <div class="label">{{ 'Ventas del año' if data.es_anual else 'Ventas del mes' }}</div>
           <div class="value">${{ "{:,.0f}".format(data.total_mes) }}</div>
         </div></div>
         <div class="kpi-shell"><div class="kpi-core">
-          <div class="label">Vs. mes anterior</div>
+          <div class="label">Vs. {{ data.comparativo_label }}</div>
           <div class="value {{ 'up' if data.crecimiento and data.crecimiento >= 0 else 'down' if data.crecimiento is not none else '' }}">
             {% if data.crecimiento is not none %}{{ "%+.1f"|format(data.crecimiento) }}%{% else %}—{% endif %}
           </div>
@@ -250,7 +253,7 @@
     </div>
 
     <div class="card">
-      <h2>Top productos de {{ data.mes_actual | mesnombre }}</h2>
+      <h2>Top productos de {{ data.periodo_actual_label }}</h2>
       <canvas id="chartProductos"></canvas>
       <table>
         <tr><th>Producto</th><th class="num">Cant.</th>{% if data.hay_litros %}<th class="num">Litros</th>{% endif %}<th class="num">Monto</th></tr>
@@ -268,7 +271,7 @@
     {% if data.categorias_mes %}
     <div class="card">
       <h2>% Facturación por categoría</h2>
-      {% for titulo, filas in [(data.mes_actual | mesnombre, data.categorias_mes), (data.trimestre_actual | trimestrenombre, data.categorias_trimestre), ("Año " ~ data.anio_actual, data.categorias_anio)] %}
+      {% for titulo, filas in [(data.periodo_actual_label, data.categorias_mes), (data.trimestre_actual | trimestrenombre, data.categorias_trimestre), ("Año " ~ data.anio_actual, data.categorias_anio)] %}
       <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
       <table>
         <tr><th>Categoría</th><th class="num">%</th><th class="num">Monto</th></tr>
@@ -287,7 +290,7 @@
     {% if data.bodegas_mes %}
     <div class="card">
       <h2>Resumen por bodega</h2>
-      {% for titulo, filas in [(data.mes_actual | mesnombre, data.bodegas_mes), (data.trimestre_actual | trimestrenombre, data.bodegas_trimestre), ("Año " ~ data.anio_actual, data.bodegas_anio)] %}
+      {% for titulo, filas in [(data.periodo_actual_label, data.bodegas_mes), (data.trimestre_actual | trimestrenombre, data.bodegas_trimestre), ("Año " ~ data.anio_actual, data.bodegas_anio)] %}
       <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
       <table>
         <tr><th>Bodega</th><th class="num">%</th><th class="num">Monto</th></tr>
@@ -304,7 +307,7 @@
     {% endif %}
 
     <div class="card">
-      <h2>Top clientes de {{ data.mes_actual | mesnombre }}</h2>
+      <h2>Top clientes de {{ data.periodo_actual_label }}</h2>
       <canvas id="chartClientes"></canvas>
       <table>
         <tr><th>Cliente</th><th class="num">{{ 'Facturas' if data.hay_numfact else 'Compras' }}</th><th class="num">Monto</th></tr>
@@ -319,7 +322,7 @@
     </div>
 
     <div class="card">
-      <h2>Clientes que no compraron en {{ data.mes_actual | mesnombre }}</h2>
+      <h2>Clientes que no compraron en {{ data.periodo_actual_label }}</h2>
       {% if data.clientes_inactivos %}
       <table>
         <tr><th>Cliente</th><th class="num">Histórico</th></tr>
@@ -331,13 +334,13 @@
         {% endfor %}
       </table>
       {% else %}
-      <p style="color:var(--muted);font-size:0.85rem;">Todos los clientes históricos compraron este mes 🎉</p>
+      <p style="color:var(--muted);font-size:0.85rem;">Todos los clientes históricos compraron en {{ data.periodo_actual_label }} 🎉</p>
       {% endif %}
     </div>
 
     {% if data.clientes_nuevos %}
     <div class="card">
-      <h2>Clientes nuevos en {{ data.mes_actual | mesnombre }}</h2>
+      <h2>Clientes nuevos en {{ data.periodo_actual_label }}</h2>
       <p>{% for c in data.clientes_nuevos %}<span class="badge">{{ c }}</span>{% endfor %}</p>
     </div>
     {% endif %}
