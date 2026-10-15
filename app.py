@@ -582,6 +582,21 @@ app.jinja_env.filters["mesnombre"] = nombre_mes
 app.jinja_env.filters["trimestrenombre"] = nombre_trimestre
 
 
+def static_v(filename):
+    """Version de un archivo estatico basada en su fecha de modificacion, para que
+    el navegador (de admin o empleados) siempre baje el CSS/JS mas reciente y no
+    se quede con una version vieja en cache."""
+    path = os.path.join(APP_DIR, "static", filename)
+    try:
+        v = int(os.path.getmtime(path))
+    except OSError:
+        v = 1
+    return f"{url_for('static', filename=filename)}?v={v}"
+
+
+app.jinja_env.globals["static_v"] = static_v
+
+
 def parse_anio_mes(mes_raw, anio_raw=None):
     """Acepta: fecha de Excel, 'Enero'+Año aparte, '2025-01', '01/2025', etc."""
     try:
