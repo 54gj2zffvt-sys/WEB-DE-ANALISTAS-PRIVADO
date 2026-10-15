@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/icon-32.png') }}">
 <link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='icons/icon-16.png') }}">
 <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/icon-180.png') }}">
-<meta name="theme-color" content="#7c96ff">
+<meta name="theme-color" content="#2f9ef0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Smart-Ventas">
@@ -109,9 +109,18 @@
     <div class="section-divider">📅 Detalle por mes</div>
 
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-        <h2 style="margin:0;">Mes más reciente: {{ data.mes_actual | mesnombre }}</h2>
-        <a href="{{ url_for('export_pdf', bodega=bodega_sel) }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+        <form method="get" action="{{ url_for('index') }}" class="filter-row" style="margin:0;">
+          <label style="margin:0;">Mes</label>
+          <select name="mes" onchange="this.form.submit()">
+            {% for m in data.meses_disponibles %}
+            <option value="{{ m.valor }}" {{ 'selected' if m.valor == data.mes_actual else '' }}>{{ m.nombre }}</option>
+            {% endfor %}
+          </select>
+          {% if bodega_sel %}<input type="hidden" name="bodega" value="{{ bodega_sel }}">{% endif %}
+          {% if vendedor_sel and current_user.rol == 'admin' %}<input type="hidden" name="vendedor" value="{{ vendedor_sel }}">{% endif %}
+        </form>
+        <a href="{{ url_for('export_pdf', bodega=bodega_sel, mes=data.mes_actual) }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
       </div>
       <div class="kpis">
         <div class="kpi-shell"><div class="kpi-core">
@@ -363,8 +372,8 @@
           datasets: [{
             label: 'Ventas ($)',
             data: mensual.map(m => m.monto),
-            borderColor: '#7c96ff',
-            backgroundColor: 'rgba(124,150,255,0.15)',
+            borderColor: '#2f9ef0',
+            backgroundColor: 'rgba(47,158,240,0.15)',
             fill: true,
             tension: 0.35
           }]
@@ -382,7 +391,7 @@
         type: 'bar',
         data: {
           labels: productos.map(p => p.producto),
-          datasets: [{ label: 'Monto', data: productos.map(p => p.monto), backgroundColor: '#7c96ff', borderRadius: 6 }]
+          datasets: [{ label: 'Monto', data: productos.map(p => p.monto), backgroundColor: '#2f9ef0', borderRadius: 6 }]
         },
         options: {
           indexAxis: 'y',
@@ -398,7 +407,7 @@
         type: 'bar',
         data: {
           labels: clientes.map(c => c.cliente),
-          datasets: [{ label: 'Monto', data: clientes.map(c => c.monto), backgroundColor: '#34e0a1', borderRadius: 6 }]
+          datasets: [{ label: 'Monto', data: clientes.map(c => c.monto), backgroundColor: '#27c97a', borderRadius: 6 }]
         },
         options: {
           indexAxis: 'y',

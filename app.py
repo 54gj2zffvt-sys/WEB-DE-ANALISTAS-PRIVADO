@@ -247,11 +247,12 @@ def logout():
 @login_required
 def index():
     bodega_sel = request.args.get("bodega") or None
+    mes_sel = request.args.get("mes") or None
     if current_user.rol == "admin":
         vendedor_filter = request.args.get("vendedor") or None
     else:
         vendedor_filter = current_user.username
-    data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username)
+    data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username, mes_sel)
     conn = get_conn()
     if current_user.rol == "admin":
         lotes = conn.execute("SELECT * FROM lotes ORDER BY id DESC LIMIT 15").fetchall()
@@ -270,8 +271,9 @@ def index():
 @login_required
 def export_pdf():
     bodega_sel = request.args.get("bodega") or None
+    mes_sel = request.args.get("mes") or None
     vendedor_filter = current_user.username if current_user.rol != "admin" else None
-    data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username)
+    data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username, mes_sel)
     if not data:
         flash("No hay datos para exportar todavía.", "error")
         return redirect(url_for("index"))
@@ -721,7 +723,7 @@ def admin_usuarios():
     return render_template("admin_usuarios.html", usuarios=usuarios)
 
 
-def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupuesto=None):
+def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupuesto=None, mes_sel=None):
     conn = get_conn()
     df_all = pd.read_sql_query("SELECT * FROM ventas", conn)
     conn.close()
@@ -743,8 +745,9 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         return None
 
     meses_ordenados = sorted(df["anio_mes"].unique())
-    mes_actual = meses_ordenados[-1]
-    mes_anterior = meses_ordenados[-2] if len(meses_ordenados) > 1 else None
+    mes_actual = mes_sel if mes_sel in meses_ordenados else meses_ordenados[-1]
+    idx_actual = meses_ordenados.index(mes_actual)
+    mes_anterior = meses_ordenados[idx_actual - 1] if idx_actual > 0 else None
 
     df_actual = df[df["anio_mes"] == mes_actual]
     df_anterior = df[df["anio_mes"] == mes_anterior] if mes_anterior else pd.DataFrame(columns=df.columns)
@@ -959,6 +962,7 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         "n_productos_mes": df_actual["producto"].nunique(),
         "bodegas_disponibles": bodegas_disponibles,
         "vendedores_disponibles": vendedores_disponibles,
+        "meses_disponibles": [{"valor": m, "nombre": nombre_mes(m)} for m in reversed(meses_ordenados)],
     }
 
 
@@ -1100,14 +1104,15 @@ def build_narrativa_mensual(df, meses_ordenados, hay_litros, hay_numfact):
 def build_insights(**k):
     insights = []
 
+    mes_actual_nombre = nombre_mes(k["mes_actual"])
     if k["crecimiento"] is not None:
         if k["crecimiento"] >= 0:
             insights.append(
-                f"Las ventas de {k['mes_actual']} subieron {k['crecimiento']:.1f}% respecto al mes anterior."
+                f"Las ventas de {mes_actual_nombre} subieron {k['crecimiento']:.1f}% respecto al mes anterior."
             )
         else:
             insights.append(
-                f"Las ventas de {k['mes_actual']} cayeron {abs(k['crecimiento']):.1f}% respecto al mes anterior. "
+                f"Las ventas de {mes_actual_nombre} cayeron {abs(k['crecimiento']):.1f}% respecto al mes anterior. "
                 "Vale la pena revisar qué pasó este mes."
             )
 
@@ -1197,7 +1202,7 @@ def build_pdf_report(data, user):
     elems.append(Paragraph(f"Generado el {datetime.now().strftime('%d/%m/%Y %H:%M')}", normal))
     elems.append(Spacer(1, 12))
 
-    elems.append(Paragraph(f"Resumen de {data['mes_actual']}", h2_style))
+    elems.append(Paragraph(f"Resumen de {nombre_mes(data['mes_actual'])}", h2_style))
     elems.append(Paragraph(f"Ventas del mes: ${data['total_mes']:,.0f}", normal))
     if data["crecimiento"] is not None:
         elems.append(Paragraph(f"Vs. mes anterior: {data['crecimiento']:+.1f}%", normal))

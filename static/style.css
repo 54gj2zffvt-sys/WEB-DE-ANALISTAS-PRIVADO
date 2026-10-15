@@ -6,10 +6,10 @@
   --border-strong: rgba(255, 255, 255, 0.16);
   --text: #f3f4f8;
   --muted: #9297aa;
-  --accent: #7c96ff;
-  --accent-soft: rgba(124, 150, 255, 0.14);
-  --accent2: #34e0a1;
-  --accent2-soft: rgba(52, 224, 161, 0.14);
+  --accent: #2f9ef0;
+  --accent-soft: rgba(47, 158, 240, 0.14);
+  --accent2: #27c97a;
+  --accent2-soft: rgba(39, 201, 122, 0.14);
   --danger: #ff7a7a;
   --danger-soft: rgba(255, 122, 122, 0.12);
   --radius-lg: 1.75rem;
@@ -45,12 +45,12 @@ body::before, body::after {
 body::before {
   top: -120px; left: -100px;
   width: 420px; height: 420px;
-  background: radial-gradient(circle, #5b6dff 0%, transparent 70%);
+  background: radial-gradient(circle, #2f9ef0 0%, transparent 70%);
 }
 body::after {
   bottom: -140px; right: -120px;
   width: 460px; height: 460px;
-  background: radial-gradient(circle, #1fbf8f 0%, transparent 70%);
+  background: radial-gradient(circle, #27c97a 0%, transparent 70%);
 }
 
 .topbar {
@@ -129,7 +129,7 @@ label { font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; display: bl
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  background: linear-gradient(135deg, var(--accent), #5a6ee0);
+  background: linear-gradient(135deg, var(--accent), #1f7fd1);
   color: #0a0c14;
   border: none;
   border-radius: 99px;
