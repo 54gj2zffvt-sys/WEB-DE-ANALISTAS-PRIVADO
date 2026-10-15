@@ -31,26 +31,21 @@
     {% endfor %}
   {% endwith %}
 
-  {% if current_user.rol == 'admin' %}
   <div class="card">
-    <h2>Cargar archivo</h2>
+    <h2>Cargar tu archivo</h2>
     <form class="upload-row" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
       <input type="file" name="archivo" accept=".xlsx,.xls" required>
       <button type="submit" class="btn">Subir y analizar <span class="icon-circle">↑</span></button>
     </form>
     <p style="font-size:0.75rem;color:var(--muted);margin:12px 0 0;">
-      Columnas esperadas: Fecha, Cliente, Producto, Cantidad, Monto. Opcionales: Bodega, Categoría/NomGrupo, Equivalencia, Vendedor.
+      Columnas esperadas: Fecha, Cliente, Producto, Cantidad, Monto. Opcionales: Bodega, Categoría/NomGrupo, Equivalencia, NumFact.
+      {% if current_user.rol != 'admin' %}Lo que subas aquí se guarda a tu nombre y solo tú lo ves.{% endif %}
     </p>
   </div>
-  {% endif %}
 
   {% if not data %}
     <div class="card empty">
-      {% if current_user.rol == 'admin' %}
-        Aún no hay datos cargados.<br>Sube tu primer Excel para ver el dashboard.
-      {% else %}
-        Todavía no hay ventas registradas a tu nombre.<br>Pide al administrador que cargue el archivo del mes.
-      {% endif %}
+      Aún no hay datos cargados.<br>Sube tu primer Excel para ver tu dashboard.
     </div>
   {% else %}
 
@@ -202,19 +197,26 @@
     </div>
     {% endif %}
 
-    {% if current_user.rol == 'admin' %}
     <div class="card">
-      <h2>Lotes cargados</h2>
+      <h2>{{ 'Lotes cargados (todos)' if current_user.rol == 'admin' else 'Tus archivos subidos' }}</h2>
       <ul class="lote-list">
         {% for l in lotes %}
-        <li>{{ l.filename }} — {{ l.rows_count }} filas — {{ l.uploaded_at }}</li>
+        <li>
+          {{ l.filename }} — {{ l.rows_count }} filas — {{ l.uploaded_at }}
+          {% if current_user.rol == 'admin' %} — subido por {{ l.uploaded_by or '—' }}{% endif %}
+        </li>
         {% endfor %}
       </ul>
-      <form action="{{ url_for('reset') }}" method="post" onsubmit="return confirm('¿Seguro que quieres borrar TODOS los datos cargados? Esta acción no se puede deshacer.');" style="margin-top:12px;">
+      {% if current_user.rol == 'admin' %}
+      <form action="{{ url_for('reset') }}" method="post" onsubmit="return confirm('¿Seguro que quieres borrar TODOS los datos cargados, de todos los empleados? Esta acción no se puede deshacer.');" style="margin-top:12px;">
         <button type="submit" class="btn danger-outline">Borrar todos los datos</button>
       </form>
+      {% else %}
+      <form action="{{ url_for('reset_mine') }}" method="post" onsubmit="return confirm('¿Seguro que quieres borrar TUS datos cargados? Esta acción no se puede deshacer.');" style="margin-top:12px;">
+        <button type="submit" class="btn danger-outline">Borrar mis datos</button>
+      </form>
+      {% endif %}
     </div>
-    {% endif %}
 
     <script>
       const mensual = {{ data.resumen_mensual | tojson }};

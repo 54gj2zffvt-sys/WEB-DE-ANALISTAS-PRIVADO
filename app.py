@@ -82,9 +82,14 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             filename TEXT,
             uploaded_at TEXT,
-            rows_count INTEGER
+            rows_count INTEGER,
+            uploaded_by TEXT
         )"""
     )
+    try:
+        conn.execute("ALTER TABLE lotes ADD COLUMN uploaded_by TEXT")
+    except sqlite3.OperationalError:
+        pass
     conn.execute(
         """CREATE TABLE IF NOT EXISTS ventas (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -201,13 +206,19 @@ def index():
     vendedor_filter = current_user.username if current_user.rol != "admin" else None
     data = build_dashboard_data(bodega_sel, vendedor_filter)
     conn = get_conn()
-    lotes = conn.execute("SELECT * FROM lotes ORDER BY id DESC LIMIT 10").fetchall()
+    if current_user.rol == "admin":
+        lotes = conn.execute("SELECT * FROM lotes ORDER BY id DESC LIMIT 15").fetchall()
+    else:
+        lotes = conn.execute(
+            "SELECT * FROM lotes WHERE uploaded_by = ? ORDER BY id DESC LIMIT 15",
+            (current_user.username,),
+        ).fetchall()
     conn.close()
     return render_template("index.html", data=data, lotes=lotes, bodega_sel=bodega_sel)
 
 
 @app.route("/upload", methods=["POST"])
-@admin_required
+@login_required
 def upload():
     file = request.files.get("archivo")
     if not file or file.filename == "":
@@ -260,6 +271,12 @@ def upload():
         work["cantidad_litros"] = work["cantidad"] * equivalencia
     else:
         work["cantidad_litros"] = 0.0
+
+    if current_user.rol != "admin":
+        # Un empleado solo puede cargar datos a su propio nombre, sin importar
+        # lo que diga la columna Vendedor en su archivo.
+        work["vendedor"] = current_user.username
+
     work = work.dropna(subset=["fecha"])
     if work.empty:
         flash("No encontré filas con fecha válida en el archivo.", "error")
@@ -270,8 +287,8 @@ def upload():
     conn = get_conn()
     cur = conn.cursor()
     cur.execute(
-        "INSERT INTO lotes (filename, uploaded_at, rows_count) VALUES (?, ?, ?)",
-        (file.filename, datetime.now().isoformat(timespec="seconds"), len(work)),
+        "INSERT INTO lotes (filename, uploaded_at, rows_count, uploaded_by) VALUES (?, ?, ?, ?)",
+        (file.filename, datetime.now().isoformat(timespec="seconds"), len(work), current_user.username),
     )
     lote_id = cur.lastrowid
     rows = [
@@ -312,6 +329,18 @@ def reset():
     conn.commit()
     conn.close()
     flash("Se borraron todos los datos.", "ok")
+    return redirect(url_for("index"))
+
+
+@app.route("/reset-mine", methods=["POST"])
+@login_required
+def reset_mine():
+    conn = get_conn()
+    conn.execute("DELETE FROM ventas WHERE vendedor = ?", (current_user.username,))
+    conn.execute("DELETE FROM lotes WHERE uploaded_by = ?", (current_user.username,))
+    conn.commit()
+    conn.close()
+    flash("Se borraron tus datos cargados.", "ok")
     return redirect(url_for("index"))
 
 
