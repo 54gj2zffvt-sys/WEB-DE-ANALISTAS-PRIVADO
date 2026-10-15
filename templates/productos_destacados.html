@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Productos clave · Smart-Ventas</title>
+<link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/icon-32.png') }}">
+<link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='icons/icon-16.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/icon-180.png') }}">
+<meta name="theme-color" content="#7c96ff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Smart-Ventas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script src="{{ url_for('static', filename='interactive.js') }}" defer></script>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>Productos clave<br><small>Smart-Ventas</small></div>
+  </div>
+  <div class="who">
+    <a class="link" href="{{ url_for('index') }}">← Volver al dashboard</a>
+  </div>
+</div>
+
+<main>
+  <div class="card" style="font-size:0.82rem;color:var(--muted);">
+    Seguimiento dedicado para: {% for p in data.productos_buscados %}<span class="badge">{{ p }}</span>{% endfor %}
+  </div>
+
+  {% if data.bodegas_disponibles %}
+  <div class="card" style="padding:14px 18px;">
+    <form method="get" action="{{ url_for('productos_destacados') }}" class="filter-row">
+      <label>Bodega</label>
+      <select name="bodega" onchange="this.form.submit()">
+        <option value="">Todas</option>
+        {% for b in data.bodegas_disponibles %}
+        <option value="{{ b }}" {{ 'selected' if b == bodega_sel else '' }}>{{ b }}</option>
+        {% endfor %}
+      </select>
+    </form>
+  </div>
+  {% endif %}
+
+  {% if not data or data.vacio %}
+    <div class="card empty">
+      Ninguno de estos productos aparece todavía en tus ventas cargadas.<br>
+      <span style="font-size:0.78rem;">Se buscaron: {{ data.productos_buscados|join(', ') if data else '' }}</span>
+    </div>
+  {% else %}
+
+    {% if data.no_encontrados %}
+    <div class="flash error">
+      No se encontraron ventas de: {{ data.no_encontrados|join(', ') }} (revisa el nombre o si ya se cargó ese producto).
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <h2>Resumen general</h2>
+      <div class="kpis">
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">Ventas totales ($)</div>
+          <div class="value">${{ "{:,.0f}".format(data.total_monto) }}</div>
+        </div></div>
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">Litros totales</div>
+          <div class="value">{{ "{:,.0f}".format(data.total_litros) }} L</div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Resumen por producto</h2>
+      <table>
+        <tr><th>Producto</th><th class="num">%</th><th class="num">Litros</th><th class="num">Monto</th></tr>
+        {% for p in data.resumen_producto %}
+        <tr>
+          <td>{{ p.familia }}</td>
+          <td class="num">{{ "%.1f"|format(p.pct) }}%</td>
+          <td class="num">{{ "{:,.0f}".format(p.litros) }}</td>
+          <td class="num">${{ "{:,.0f}".format(p.monto) }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Ventas mensuales (estos productos)</h2>
+      <canvas id="chartMensualProductos"></canvas>
+      <table>
+        <tr><th>Mes</th><th class="num">Monto</th><th class="num">Litros</th></tr>
+        {% for m in data.mensual %}
+        <tr>
+          <td>{{ m.anio_mes }}</td>
+          <td class="num">${{ "{:,.0f}".format(m.monto) }}</td>
+          <td class="num">{{ "{:,.0f}".format(m.litros) }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Top 5 clientes (estos productos)</h2>
+      <table>
+        <tr><th>Cliente</th><th class="num">Monto</th></tr>
+        {% for c in data.top_clientes %}
+        <tr>
+          <td>{{ c.cliente }}</td>
+          <td class="num">${{ "{:,.0f}".format(c.monto) }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+
+    <script>
+      const mensual = {{ data.mensual | tojson }};
+      const axisColor = '#9297aa', gridColor = 'rgba(255,255,255,0.08)';
+      new Chart(document.getElementById('chartMensualProductos'), {
+        type: 'bar',
+        data: {
+          labels: mensual.map(m => m.anio_mes),
+          datasets: [{ label: 'Monto', data: mensual.map(m => m.monto), backgroundColor: '#7c96ff', borderRadius: 6 }]
+        },
+        options: {
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: axisColor }, grid: { color: gridColor } },
+            y: { ticks: { color: axisColor }, grid: { color: gridColor } }
+          }
+        }
+      });
+    </script>
+  {% endif %}
+</main>
+</body>
+</html>

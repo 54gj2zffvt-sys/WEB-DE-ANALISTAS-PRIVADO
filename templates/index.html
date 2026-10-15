@@ -16,6 +16,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script src="{{ url_for('static', filename='interactive.js') }}" defer></script>
 </head>
 <body>
 <div class="topbar">
@@ -24,6 +25,7 @@
     <div>Smart-Ventas<br><small>{{ 'Vista completa' if current_user.rol == 'admin' else 'Tus ventas' }}</small></div>
   </div>
   <div class="who">
+    <a class="link" href="{{ url_for('productos_destacados') }}">Productos clave</a>
     {% if current_user.rol == 'admin' %}
       <a class="link" href="{{ url_for('admin_usuarios') }}">Usuarios</a>
     {% endif %}
@@ -57,9 +59,19 @@
     </div>
   {% else %}
 
-    {% if data.bodegas_disponibles %}
+    {% if data.bodegas_disponibles or (current_user.rol == 'admin' and data.vendedores_disponibles|length > 1) %}
     <div class="card" style="padding:14px 18px;">
-      <form method="get" action="{{ url_for('index') }}" class="filter-row">
+      <form method="get" action="{{ url_for('index') }}" class="filter-row" style="flex-wrap:wrap;">
+        {% if current_user.rol == 'admin' and data.vendedores_disponibles|length > 1 %}
+        <label>Vendedor</label>
+        <select name="vendedor" onchange="this.form.submit()">
+          <option value="">Todos</option>
+          {% for v in data.vendedores_disponibles %}
+          <option value="{{ v }}" {{ 'selected' if v == vendedor_sel else '' }}>{{ v }}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+        {% if data.bodegas_disponibles %}
         <label>Bodega</label>
         <select name="bodega" onchange="this.form.submit()">
           <option value="">Todas</option>
@@ -67,6 +79,7 @@
           <option value="{{ b }}" {{ 'selected' if b == bodega_sel else '' }}>{{ b }}</option>
           {% endfor %}
         </select>
+        {% endif %}
       </form>
     </div>
     {% endif %}
@@ -112,6 +125,12 @@
           <div class="value {{ 'up' if data.cumplimiento_anio_actual >= 100 else '' }}">{{ "%.0f"|format(data.cumplimiento_anio_actual) }}%</div>
         </div></div>
         {% endif %}
+        {% if data.presupuesto_mes_actual %}
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">% presupuesto del mes</div>
+          <div class="value {{ 'up' if data.cumplimiento_mes_actual >= 100 else '' }}">{{ "%.0f"|format(data.cumplimiento_mes_actual) }}%</div>
+        </div></div>
+        {% endif %}
       </div>
     </div>
 
@@ -129,19 +148,22 @@
       <canvas id="chartMensual"></canvas>
       <table>
         <tr>
-          <th>Mes</th><th class="num">Monto</th>
+          <th>Mes</th><th class="num">Monto</th><th class="num">Acumulado año</th>
           {% if data.hay_litros %}<th class="num">Litros</th>{% endif %}
           <th class="num">Clientes</th><th class="num">Productos</th>
           <th class="num">{{ 'Facturas' if data.hay_numfact else 'Líneas' }}</th>
+          <th class="num">% Presupuesto</th>
         </tr>
         {% for m in data.resumen_mensual %}
         <tr>
           <td>{{ m.anio_mes }}</td>
           <td class="num">${{ "{:,.0f}".format(m.monto) }}</td>
+          <td class="num">${{ "{:,.0f}".format(m.acumulado) }}</td>
           {% if data.hay_litros %}<td class="num">{{ "{:,.0f}".format(m.litros) }}</td>{% endif %}
           <td class="num">{{ m.clientes }}</td>
           <td class="num">{{ m.productos }}</td>
           <td class="num">{{ m.transacciones }}</td>
+          <td class="num">{% if m.cumplimiento_pct %}{{ "%.0f"|format(m.cumplimiento_pct) }}%{% else %}—{% endif %}</td>
         </tr>
         {% endfor %}
       </table>
@@ -186,17 +208,23 @@
         </li>
         {% endfor %}
       </ul>
-      <form method="post" action="{{ url_for('presupuesto') }}" class="filter-row" style="margin-top:12px;flex-wrap:wrap;">
-        <label>Año</label>
-        <select name="anio" style="flex:0 0 100px;">
-          {% for a in data.resumen_anual %}
-          <option value="{{ a.periodo }}">{{ a.periodo }}</option>
-          {% endfor %}
-        </select>
-        <label>Presupuesto $</label>
-        <input type="text" name="monto" placeholder="Ej. 3500000" style="flex:1;min-width:120px;">
-        <button type="submit" class="btn secondary">Guardar</button>
-      </form>
+      <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
+        <p style="font-size:0.78rem;color:var(--muted);margin:0 0 10px;">
+          Sube tu presupuesto como Excel (columnas: <b>Mes</b> en formato 2025-01, o nombre de mes + columna <b>Año</b>, y <b>Presupuesto</b> en $). Queda guardado como línea base y se compara automáticamente contra cada mes de ventas reales que subas.
+        </p>
+        <form method="post" action="{{ url_for('presupuesto_upload') }}" enctype="multipart/form-data" class="filter-row" style="flex-wrap:wrap;margin-bottom:12px;">
+          <input type="file" name="archivo_presupuesto" accept=".xlsx,.xls" required style="flex:1;min-width:160px;">
+          <button type="submit" class="btn secondary">Cargar presupuesto</button>
+        </form>
+        <p style="font-size:0.75rem;color:var(--muted);margin:10px 0 6px;">O una cifra anual rápida, repartida en partes iguales entre los 12 meses:</p>
+        <form method="post" action="{{ url_for('presupuesto_manual') }}" class="filter-row" style="flex-wrap:wrap;">
+          <label>Año</label>
+          <input type="text" name="anio" placeholder="2025" style="flex:0 0 90px;">
+          <label>Presupuesto anual $</label>
+          <input type="text" name="monto" placeholder="Ej. 3500000" style="flex:1;min-width:120px;">
+          <button type="submit" class="btn secondary">Guardar</button>
+        </form>
+      </div>
     </div>
 
     <div class="card">
@@ -215,19 +243,41 @@
       </table>
     </div>
 
-    {% if data.top_categorias %}
+    {% if data.categorias_mes %}
     <div class="card">
-      <h2>Top categorías</h2>
+      <h2>% Facturación por categoría</h2>
+      {% for titulo, filas in [("Mes " ~ data.mes_actual, data.categorias_mes), ("Trimestre " ~ data.trimestre_actual, data.categorias_trimestre), ("Año " ~ data.anio_actual, data.categorias_anio)] %}
+      <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
       <table>
-        <tr><th>Categoría</th><th class="num">Cant.</th><th class="num">Monto</th></tr>
-        {% for c in data.top_categorias %}
+        <tr><th>Categoría</th><th class="num">%</th><th class="num">Monto</th></tr>
+        {% for c in filas %}
         <tr>
-          <td>{{ c.categoria }}</td>
-          <td class="num">{{ "{:,.0f}".format(c.cantidad) }}</td>
+          <td>{{ c.label }}</td>
+          <td class="num">{{ "%.1f"|format(c.pct) }}%</td>
           <td class="num">${{ "{:,.0f}".format(c.monto) }}</td>
         </tr>
         {% endfor %}
       </table>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if data.bodegas_mes %}
+    <div class="card">
+      <h2>Resumen por bodega</h2>
+      {% for titulo, filas in [("Mes " ~ data.mes_actual, data.bodegas_mes), ("Trimestre " ~ data.trimestre_actual, data.bodegas_trimestre), ("Año " ~ data.anio_actual, data.bodegas_anio)] %}
+      <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
+      <table>
+        <tr><th>Bodega</th><th class="num">%</th><th class="num">Monto</th></tr>
+        {% for b in filas %}
+        <tr>
+          <td>{{ b.label }}</td>
+          <td class="num">{{ "%.1f"|format(b.pct) }}%</td>
+          <td class="num">${{ "{:,.0f}".format(b.monto) }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% endfor %}
     </div>
     {% endif %}
 

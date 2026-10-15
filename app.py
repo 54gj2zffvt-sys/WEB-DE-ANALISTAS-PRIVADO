@@ -1,4 +1,5 @@
 import os
+import re
 import sqlite3
 import unicodedata
 from datetime import datetime
@@ -157,6 +158,15 @@ def init_db():
             UNIQUE(usuario, anio)
         )"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS presupuestos_mensuales (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            usuario TEXT NOT NULL,
+            anio_mes TEXT NOT NULL,
+            monto REAL NOT NULL,
+            UNIQUE(usuario, anio_mes)
+        )"""
+    )
     conn.commit()
 
     existe_admin = conn.execute("SELECT COUNT(*) AS n FROM usuarios").fetchone()["n"]
@@ -237,7 +247,10 @@ def logout():
 @login_required
 def index():
     bodega_sel = request.args.get("bodega") or None
-    vendedor_filter = current_user.username if current_user.rol != "admin" else None
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
     data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username)
     conn = get_conn()
     if current_user.rol == "admin":
@@ -248,7 +261,9 @@ def index():
             (current_user.username,),
         ).fetchall()
     conn.close()
-    return render_template("index.html", data=data, lotes=lotes, bodega_sel=bodega_sel)
+    return render_template(
+        "index.html", data=data, lotes=lotes, bodega_sel=bodega_sel, vendedor_sel=vendedor_filter
+    )
 
 
 @app.route("/export/pdf")
@@ -264,6 +279,92 @@ def export_pdf():
     buffer = build_pdf_report(data, current_user)
     filename = f"reporte-ventas-{data['mes_actual']}.pdf"
     return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
+
+
+PRODUCTOS_DESTACADOS = ["agroxico", "volta", "pyrix", "tridexim", "difroeco", "tolner"]
+
+
+@app.route("/productos-destacados")
+@login_required
+def productos_destacados():
+    bodega_sel = request.args.get("bodega") or None
+    vendedor_filter = current_user.username if current_user.rol != "admin" else None
+    data = build_productos_destacados(bodega_sel, vendedor_filter)
+    return render_template("productos_destacados.html", data=data, bodega_sel=bodega_sel)
+
+
+def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
+    conn = get_conn()
+    df = pd.read_sql_query("SELECT * FROM ventas", conn)
+    conn.close()
+    if df.empty:
+        return None
+
+    if vendedor_filter:
+        df = df[df["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
+        if df.empty:
+            return None
+
+    bodegas_disponibles = sorted(b for b in df["bodega"].unique() if b)
+    if bodega_sel:
+        df = df[df["bodega"] == bodega_sel]
+    if df.empty:
+        return None
+
+    def match_familia(producto):
+        p = normalize(producto)
+        for kw in PRODUCTOS_DESTACADOS:
+            if kw in p:
+                return kw
+        return None
+
+    df = df.copy()
+    df["familia"] = df["producto"].apply(match_familia)
+    dsel = df[df["familia"].notna()]
+
+    buscados = [p.title() for p in PRODUCTOS_DESTACADOS]
+    if dsel.empty:
+        return {
+            "vacio": True,
+            "productos_buscados": buscados,
+            "bodegas_disponibles": bodegas_disponibles,
+        }
+
+    total = dsel["monto"].sum()
+    resumen_producto = (
+        dsel.groupby("familia")
+        .agg(monto=("monto", "sum"), litros=("cantidad_litros", "sum"), cantidad=("cantidad", "sum"))
+        .reset_index()
+        .sort_values("monto", ascending=False)
+    )
+    resumen_producto["pct"] = (resumen_producto["monto"] / total * 100).round(1) if total else 0
+    resumen_producto["familia"] = resumen_producto["familia"].str.title()
+
+    mensual = (
+        dsel.groupby("anio_mes")
+        .agg(monto=("monto", "sum"), litros=("cantidad_litros", "sum"))
+        .reset_index()
+        .sort_values("anio_mes")
+    )
+
+    top_clientes = (
+        dsel.groupby("cliente")["monto"].sum().sort_values(ascending=False).head(5).reset_index()
+    )
+
+    encontrados = set(resumen_producto["familia"].str.lower())
+    no_encontrados = [p for p in buscados if p.lower() not in encontrados]
+
+    return {
+        "vacio": False,
+        "productos_buscados": buscados,
+        "no_encontrados": no_encontrados,
+        "resumen_producto": resumen_producto.round(2).to_dict("records"),
+        "mensual": mensual.round(2).to_dict("records"),
+        "top_clientes": top_clientes.round(2).to_dict("records"),
+        "total_monto": round(total, 2),
+        "total_litros": round(dsel["cantidad_litros"].sum(), 1),
+        "bodegas_disponibles": bodegas_disponibles,
+    }
 
 
 @app.route("/upload", methods=["POST"])
@@ -428,35 +529,114 @@ def reset_mine():
     return redirect(url_for("index"))
 
 
-@app.route("/presupuesto", methods=["POST"])
-@login_required
-def presupuesto():
-    anio = request.form.get("anio", "").strip()
-    monto_raw = request.form.get("monto", "").strip()
+MESES_ES = {
+    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+    "julio": 7, "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10,
+    "noviembre": 11, "diciembre": 12,
+}
+
+
+def parse_anio_mes(mes_raw, anio_raw=None):
+    """Acepta: fecha de Excel, 'Enero'+Año aparte, '2025-01', '01/2025', etc."""
     try:
-        monto = float(monto_raw)
-    except ValueError:
-        monto = None
-    if not anio or monto is None or monto <= 0:
-        flash("Ingresa un año y un monto de presupuesto válidos.", "error")
-        return redirect(url_for("index"))
+        if not pd.isna(mes_raw):
+            d = pd.to_datetime(mes_raw)
+            return d.strftime("%Y-%m")
+    except Exception:
+        pass
+    s = normalize(mes_raw)
+    if s in MESES_ES and anio_raw is not None and pd.notna(anio_raw):
+        try:
+            return f"{int(float(anio_raw)):04d}-{MESES_ES[s]:02d}"
+        except (ValueError, TypeError):
+            return None
+    m = re.match(r"(\d{4})\D+(\d{1,2})", str(mes_raw))
+    if m:
+        return f"{int(m.group(1)):04d}-{int(m.group(2)):02d}"
+    m = re.match(r"(\d{1,2})\D+(\d{4})", str(mes_raw))
+    if m:
+        return f"{int(m.group(2)):04d}-{int(m.group(1)):02d}"
+    return None
+
+
+def guardar_presupuesto_mensual(usuario, anio_mes, monto):
     conn = get_conn()
     conn.execute(
-        "INSERT INTO presupuestos (usuario, anio, monto) VALUES (?, ?, ?) "
-        "ON CONFLICT(usuario, anio) DO UPDATE SET monto = excluded.monto",
-        (current_user.username, anio, monto),
+        "INSERT INTO presupuestos_mensuales (usuario, anio_mes, monto) VALUES (?, ?, ?) "
+        "ON CONFLICT(usuario, anio_mes) DO UPDATE SET monto = excluded.monto",
+        (usuario, anio_mes, monto),
     )
     conn.commit()
     conn.close()
-    flash(f"Presupuesto {anio} actualizado a ${monto:,.0f}.", "ok")
+
+
+@app.route("/presupuesto/upload", methods=["POST"])
+@login_required
+def presupuesto_upload():
+    file = request.files.get("archivo_presupuesto")
+    if not file or file.filename == "":
+        flash("No seleccionaste ningún archivo de presupuesto.", "error")
+        return redirect(url_for("index"))
+    try:
+        header_row = find_header_row(file)
+        file.seek(0)
+        df = pd.read_excel(file, header=header_row)
+    except Exception as e:
+        flash(f"No pude leer el Excel de presupuesto: {e}", "error")
+        return redirect(url_for("index"))
+
+    cols_norm = {normalize(c): c for c in df.columns}
+    col_monto = next((cols_norm[a] for a in ["presupuesto", "monto", "meta", "objetivo", "valor"] if a in cols_norm), None)
+    col_mes = next((cols_norm[a] for a in ["mes", "periodo", "aniomes", "fecha"] if a in cols_norm), None)
+    col_anio = next((cols_norm[a] for a in ["anio", "ano"] if a in cols_norm), None)
+
+    if not col_monto or not col_mes:
+        flash(
+            "Tu Excel de presupuesto debe tener una columna de Mes (ej. '2025-01' o 'Enero' + Año) "
+            "y una columna de Presupuesto/Monto en dólares.",
+            "error",
+        )
+        return redirect(url_for("index"))
+
+    guardados = 0
+    for _, row in df.iterrows():
+        anio_mes = parse_anio_mes(row[col_mes], row[col_anio] if col_anio else None)
+        monto = pd.to_numeric(row[col_monto], errors="coerce")
+        if anio_mes and pd.notna(monto) and monto > 0:
+            guardar_presupuesto_mensual(current_user.username, anio_mes, float(monto))
+            guardados += 1
+
+    if guardados:
+        flash(f"Presupuesto cargado: {guardados} meses guardados como línea base.", "ok")
+    else:
+        flash("No pude identificar meses y montos válidos en ese archivo.", "error")
     return redirect(url_for("index"))
 
 
-def get_presupuestos(usuario):
+@app.route("/presupuesto/manual", methods=["POST"])
+@login_required
+def presupuesto_manual():
+    anio = request.form.get("anio", "").strip()
+    monto_raw = request.form.get("monto", "").strip()
+    try:
+        monto_anual = float(monto_raw)
+    except ValueError:
+        monto_anual = None
+    if not anio or monto_anual is None or monto_anual <= 0:
+        flash("Ingresa un año y un monto de presupuesto anual válidos.", "error")
+        return redirect(url_for("index"))
+    monto_mensual = round(monto_anual / 12, 2)
+    for mes in range(1, 13):
+        guardar_presupuesto_mensual(current_user.username, f"{anio}-{mes:02d}", monto_mensual)
+    flash(f"Presupuesto {anio} repartido en partes iguales de ${monto_mensual:,.0f} por mes.", "ok")
+    return redirect(url_for("index"))
+
+
+def get_presupuestos_mensuales(usuario):
     conn = get_conn()
-    rows = conn.execute("SELECT anio, monto FROM presupuestos WHERE usuario = ?", (usuario,)).fetchall()
+    rows = conn.execute("SELECT anio_mes, monto FROM presupuestos_mensuales WHERE usuario = ?", (usuario,)).fetchall()
     conn.close()
-    return {r["anio"]: r["monto"] for r in rows}
+    return {r["anio_mes"]: r["monto"] for r in rows}
 
 
 @app.route("/admin/usuarios", methods=["GET", "POST"])
@@ -517,6 +697,8 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     if df_all.empty:
         return None
 
+    vendedores_disponibles = sorted(v for v in df_all["vendedor"].unique() if v)
+
     if vendedor_filter:
         df_all = df_all[df_all["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
         if df_all.empty:
@@ -560,16 +742,8 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         .head(10)
         .reset_index()
     )
-    top_categorias = pd.DataFrame()
-    if df_actual["categoria"].astype(bool).any():
-        top_categorias = (
-            df_actual[df_actual["categoria"] != ""]
-            .groupby("categoria")
-            .agg(monto=("monto", "sum"), cantidad=("cantidad", "sum"))
-            .sort_values("monto", ascending=False)
-            .head(10)
-            .reset_index()
-        )
+    categorias_mes = build_breakdown(df_actual, "categoria")
+    bodegas_mes = build_breakdown(df_actual, "bodega")
 
     clientes_mes_actual = set(df_actual["cliente"].unique())
     clientes_historicos = set(df_historico["cliente"].unique())
@@ -613,9 +787,41 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     resumen_trimestral = build_periodos(df, "trimestre", trimestres_ordenados, "trimestre", hay_litros, hay_numfact)
     resumen_anual = build_periodos(df, "anio", anios_ordenados, "año", hay_litros, hay_numfact)
 
-    presupuestos = get_presupuestos(username_presupuesto) if username_presupuesto else {}
+    trimestre_actual = trimestres_ordenados[-1]
+    df_trimestre_actual = df[df["trimestre"] == trimestre_actual]
+    df_anio_actual = df[df["anio"] == anios_ordenados[-1]]
+    categorias_trimestre = build_breakdown(df_trimestre_actual, "categoria")
+    bodegas_trimestre = build_breakdown(df_trimestre_actual, "bodega")
+    categorias_anio = build_breakdown(df_anio_actual, "categoria")
+    bodegas_anio = build_breakdown(df_anio_actual, "bodega")
+
+    # Presupuesto: linea base mensual (en $) cargada por el usuario, cruzada contra ventas reales
+    presupuestos_mes = get_presupuestos_mensuales(username_presupuesto) if username_presupuesto else {}
+    presupuesto_por_anio = {}
+    for am, monto_pres in presupuestos_mes.items():
+        presupuesto_por_anio[am[:4]] = presupuesto_por_anio.get(am[:4], 0) + monto_pres
+
+    resumen_mensual["presupuesto"] = resumen_mensual["anio_mes"].map(presupuestos_mes)
+    resumen_mensual["cumplimiento_pct"] = (resumen_mensual["monto"] / resumen_mensual["presupuesto"] * 100).round(1)
+    # Facturacion acumulada: suma corrida desde enero de cada año (se reinicia cada año nuevo)
+    resumen_mensual["acumulado"] = resumen_mensual.groupby(resumen_mensual["anio_mes"].str[:4])["monto"].cumsum()
+    # NaN (sin presupuesto definido ese mes) debe quedar como None, no "nan" (nan es truthy en Jinja)
+    resumen_mensual["presupuesto"] = resumen_mensual["presupuesto"].astype(object).where(resumen_mensual["presupuesto"].notna(), None)
+    resumen_mensual["cumplimiento_pct"] = resumen_mensual["cumplimiento_pct"].astype(object).where(resumen_mensual["cumplimiento_pct"].notna(), None)
+
+    for n in narrativa_mensual:
+        pres = presupuestos_mes.get(n["mes"])
+        if pres:
+            cumplimiento = round(n["monto"] / pres * 100, 1)
+            n["presupuesto"] = round(pres, 2)
+            n["cumplimiento_pct"] = cumplimiento
+            n["texto"] += f" Presupuesto del mes: ${pres:,.0f} ({cumplimiento:.0f}% cumplido)."
+        else:
+            n["presupuesto"] = None
+            n["cumplimiento_pct"] = None
+
     for entry in resumen_anual:
-        pres = presupuestos.get(entry["periodo"])
+        pres = presupuesto_por_anio.get(entry["periodo"])
         if pres:
             entry["presupuesto"] = round(pres, 2)
             entry["cumplimiento_pct"] = round(entry["monto"] / pres * 100, 1)
@@ -625,9 +831,13 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
 
     anio_actual = mes_actual[:4]
     total_anio_actual = df[df["anio"] == anio_actual]["monto"].sum()
-    presupuesto_anio_actual = presupuestos.get(anio_actual)
+    presupuesto_anio_actual = presupuesto_por_anio.get(anio_actual)
     cumplimiento_anio_actual = (
         round(total_anio_actual / presupuesto_anio_actual * 100, 1) if presupuesto_anio_actual else None
+    )
+    presupuesto_mes_actual = presupuestos_mes.get(mes_actual)
+    cumplimiento_mes_actual = (
+        round(total_mes / presupuesto_mes_actual * 100, 1) if presupuesto_mes_actual else None
     )
 
     total_general = df["monto"].sum()
@@ -684,11 +894,19 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         "total_anio_actual": round(total_anio_actual, 2),
         "presupuesto_anio_actual": round(presupuesto_anio_actual, 2) if presupuesto_anio_actual else None,
         "cumplimiento_anio_actual": cumplimiento_anio_actual,
+        "presupuesto_mes_actual": round(presupuesto_mes_actual, 2) if presupuesto_mes_actual else None,
+        "cumplimiento_mes_actual": cumplimiento_mes_actual,
         "total_litros_mes": round(df_actual["cantidad_litros"].sum(), 1),
         "crecimiento": round(crecimiento, 1) if crecimiento is not None else None,
         "top_productos": top_productos.round(2).to_dict("records"),
         "top_clientes": top_clientes.round(2).to_dict("records"),
-        "top_categorias": top_categorias.round(2).to_dict("records") if not top_categorias.empty else [],
+        "categorias_mes": categorias_mes,
+        "bodegas_mes": bodegas_mes,
+        "categorias_trimestre": categorias_trimestre,
+        "bodegas_trimestre": bodegas_trimestre,
+        "categorias_anio": categorias_anio,
+        "bodegas_anio": bodegas_anio,
+        "trimestre_actual": trimestre_actual,
         "clientes_inactivos": clientes_inactivos,
         "clientes_nuevos": sorted(clientes_nuevos),
         "resumen_mensual": resumen_mensual.round(2).to_dict("records"),
@@ -702,7 +920,30 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         "n_clientes_mes": len(clientes_mes_actual),
         "n_productos_mes": df_actual["producto"].nunique(),
         "bodegas_disponibles": bodegas_disponibles,
+        "vendedores_disponibles": vendedores_disponibles,
     }
+
+
+def build_breakdown(scope_df, dim_col):
+    """Desglose en $ y % de un periodo por una dimension (categoria o bodega)."""
+    if dim_col not in scope_df or not scope_df[dim_col].astype(bool).any():
+        return []
+    total = scope_df["monto"].sum()
+    g = (
+        scope_df[scope_df[dim_col] != ""]
+        .groupby(dim_col)
+        .agg(monto=("monto", "sum"), cantidad=("cantidad", "sum"))
+        .sort_values("monto", ascending=False)
+    )
+    return [
+        {
+            "label": label,
+            "monto": round(row["monto"], 2),
+            "cantidad": round(row["cantidad"], 2),
+            "pct": round(row["monto"] / total * 100, 1) if total else 0,
+        }
+        for label, row in g.iterrows()
+    ]
 
 
 def summarize_period(d, hay_litros, hay_numfact):
