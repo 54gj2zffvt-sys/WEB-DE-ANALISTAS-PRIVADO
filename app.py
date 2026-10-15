@@ -28,8 +28,10 @@ login_manager.init_app(app)
 # Columnas obligatorias para que el análisis funcione (dinero y cantidades)
 COLUMN_ALIASES = {
     "fecha": ["fecha", "date", "fechaventa", "dia", "diadeventa"],
-    "cliente": ["cliente", "customer", "nombrecliente", "razonsocial", "comprador"],
-    "producto": ["producto", "product", "articulo", "item", "descripcion", "nomart", "nombrearticulo"],
+    # Nombres de columna de "nombre" van primero: muchos ERP traen también una
+    # columna de código (ej. "Cliente"=00000071) separada del nombre real.
+    "cliente": ["nombrecliente", "razonsocial", "cliente", "customer", "comprador"],
+    "producto": ["nomart", "nombrearticulo", "producto", "product", "descripcion", "articulo", "item"],
     "cantidad": ["cantidad", "qty", "quantity", "unidades", "cant"],
     "monto": ["monto", "total", "importe", "venta", "montototal", "preciototal", "subtotal", "valor"],
 }
@@ -38,8 +40,8 @@ OPTIONAL_ALIASES = {
     "bodega": ["bodega", "almacen", "sucursal"],
     "categoria": ["nomgrupo", "grupo", "categoria", "familia", "rubro"],
     "equivalencia": ["equivalencia", "factorequivalencia", "factor"],
-    "vendedor": ["vendedor", "nombrevendedor", "asesor", "ejecutivo"],
-    "numfact": ["numfact", "numerofactura", "nrofactura", "numfactura", "factura", "nfactura"],
+    "vendedor": ["nombrevendedor", "vendedor", "asesor", "ejecutivo"],
+    "numfact": ["numfact", "numfac", "numerofactura", "nrofactura", "numfactura", "factura", "nfactura"],
 }
 
 
@@ -67,6 +69,23 @@ def map_columns(columns):
                     break
         mapping[target] = found
     return mapping
+
+
+ALL_ALIASES = [a for group in {**COLUMN_ALIASES, **OPTIONAL_ALIASES}.values() for a in group]
+
+
+def find_header_row(file, max_scan_rows=15):
+    """Muchos exports de ERP traen filas de título (empresa, fecha del reporte)
+    antes de la fila real de encabezados. Buscamos la fila con más coincidencias
+    con nuestros alias conocidos (fecha, cliente, producto, etc.)."""
+    raw = pd.read_excel(file, header=None, nrows=max_scan_rows)
+    best_row, best_score = 0, 0
+    for i in range(len(raw)):
+        celdas = [normalize(v) for v in raw.iloc[i].tolist() if pd.notna(v)]
+        score = sum(1 for c in celdas if any(alias == c or (len(alias) > 3 and alias in c) for alias in ALL_ALIASES))
+        if score > best_score:
+            best_score, best_row = score, i
+    return best_row if best_score >= 2 else 0
 
 
 def get_conn():
@@ -230,7 +249,9 @@ def upload():
         return redirect(url_for("index"))
 
     try:
-        df = pd.read_excel(file)
+        header_row = find_header_row(file)
+        file.seek(0)
+        df = pd.read_excel(file, header=header_row)
     except Exception as e:
         flash(f"No pude leer el Excel: {e}", "error")
         return redirect(url_for("index"))
@@ -403,7 +424,7 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None):
         return None
 
     if vendedor_filter:
-        df_all = df_all[df_all["vendedor"] == vendedor_filter]
+        df_all = df_all[df_all["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
         if df_all.empty:
             return None
 
