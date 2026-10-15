@@ -42,7 +42,29 @@
   {% endwith %}
 
   <div class="card">
-    <h2>Cargar tu archivo</h2>
+    <h2>1. Cargar presupuesto anual (antes que las ventas)</h2>
+    <p style="font-size:0.78rem;color:var(--muted);margin:0 0 12px;">
+      Súbelo primero: queda guardado como línea base y cada mes de ventas reales que cargues después se compara automáticamente contra su mes de presupuesto, en %.
+    </p>
+    <p style="font-size:0.76rem;color:var(--muted);margin:0 0 10px;">
+      Columnas del Excel: <b>Mes</b> (formato 2025-01, o nombre de mes + columna <b>Año</b>) y <b>Presupuesto</b> en dólares.
+    </p>
+    <form method="post" action="{{ url_for('presupuesto_upload') }}" enctype="multipart/form-data" class="filter-row" style="flex-wrap:wrap;margin-bottom:14px;">
+      <input type="file" name="archivo_presupuesto" accept=".xlsx,.xls" required style="flex:1;min-width:160px;">
+      <button type="submit" class="btn">Cargar presupuesto <span class="icon-circle">↑</span></button>
+    </form>
+    <p style="font-size:0.75rem;color:var(--muted);margin:10px 0 6px;">O una cifra anual rápida, repartida en partes iguales entre los 12 meses:</p>
+    <form method="post" action="{{ url_for('presupuesto_manual') }}" class="filter-row" style="flex-wrap:wrap;">
+      <label>Año</label>
+      <input type="text" name="anio" placeholder="2025" style="flex:0 0 90px;">
+      <label>Presupuesto anual $</label>
+      <input type="text" name="monto" placeholder="Ej. 3500000" style="flex:1;min-width:120px;">
+      <button type="submit" class="btn secondary">Guardar</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>2. Cargar tu archivo de ventas</h2>
     <form class="upload-row" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
       <input type="file" name="archivo" accept=".xlsx,.xls" required>
       <button type="submit" class="btn">Subir y analizar <span class="icon-circle">↑</span></button>
@@ -84,9 +106,11 @@
     </div>
     {% endif %}
 
+    <div class="section-divider">📅 Detalle por mes</div>
+
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-        <h2 style="margin:0;">Resumen de {{ data.mes_actual }}</h2>
+        <h2 style="margin:0;">Mes más reciente: {{ data.mes_actual | mesnombre }}</h2>
         <a href="{{ url_for('export_pdf', bodega=bodega_sel) }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
       </div>
       <div class="kpis">
@@ -156,7 +180,7 @@
         </tr>
         {% for m in data.resumen_mensual %}
         <tr>
-          <td>{{ m.anio_mes }}</td>
+          <td>{{ m.mes_nombre }}</td>
           <td class="num">${{ "{:,.0f}".format(m.monto) }}</td>
           <td class="num">${{ "{:,.0f}".format(m.acumulado) }}</td>
           {% if data.hay_litros %}<td class="num">{{ "{:,.0f}".format(m.litros) }}</td>{% endif %}
@@ -174,27 +198,29 @@
       <ul class="insights">
         {% for n in data.narrativa_mensual %}
         <li>
-          <strong>{{ n.mes }}</strong> — {{ n.texto }}
+          <strong>{{ n.mes_nombre }}</strong> — {{ n.texto }}
         </li>
         {% endfor %}
       </ul>
     </div>
 
     {% if data.resumen_trimestral|length > 1 %}
+    <div class="section-divider">📊 Detalle por trimestre</div>
     <div class="card">
       <h2>Resumen por trimestre</h2>
       <ul class="insights">
         {% for t in data.resumen_trimestral %}
         <li>
-          <strong>{{ t.periodo.replace('-T', ' · Trimestre ') }}</strong> — {{ t.texto }}
+          <strong>Trimestre {{ t.numero }} de {{ t.anio }}</strong> <span style="color:var(--muted);">({{ t.meses_texto }})</span> — {{ t.texto }}
         </li>
         {% endfor %}
       </ul>
     </div>
     {% endif %}
 
+    <div class="section-divider">📈 Resumen anual</div>
     <div class="card">
-      <h2>Conclusión anual y presupuesto</h2>
+      <h2>Conclusión anual</h2>
       <ul class="insights">
         {% for a in data.resumen_anual %}
         <li>
@@ -208,27 +234,10 @@
         </li>
         {% endfor %}
       </ul>
-      <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
-        <p style="font-size:0.78rem;color:var(--muted);margin:0 0 10px;">
-          Sube tu presupuesto como Excel (columnas: <b>Mes</b> en formato 2025-01, o nombre de mes + columna <b>Año</b>, y <b>Presupuesto</b> en $). Queda guardado como línea base y se compara automáticamente contra cada mes de ventas reales que subas.
-        </p>
-        <form method="post" action="{{ url_for('presupuesto_upload') }}" enctype="multipart/form-data" class="filter-row" style="flex-wrap:wrap;margin-bottom:12px;">
-          <input type="file" name="archivo_presupuesto" accept=".xlsx,.xls" required style="flex:1;min-width:160px;">
-          <button type="submit" class="btn secondary">Cargar presupuesto</button>
-        </form>
-        <p style="font-size:0.75rem;color:var(--muted);margin:10px 0 6px;">O una cifra anual rápida, repartida en partes iguales entre los 12 meses:</p>
-        <form method="post" action="{{ url_for('presupuesto_manual') }}" class="filter-row" style="flex-wrap:wrap;">
-          <label>Año</label>
-          <input type="text" name="anio" placeholder="2025" style="flex:0 0 90px;">
-          <label>Presupuesto anual $</label>
-          <input type="text" name="monto" placeholder="Ej. 3500000" style="flex:1;min-width:120px;">
-          <button type="submit" class="btn secondary">Guardar</button>
-        </form>
-      </div>
     </div>
 
     <div class="card">
-      <h2>Top productos del mes</h2>
+      <h2>Top productos de {{ data.mes_actual | mesnombre }}</h2>
       <canvas id="chartProductos"></canvas>
       <table>
         <tr><th>Producto</th><th class="num">Cant.</th>{% if data.hay_litros %}<th class="num">Litros</th>{% endif %}<th class="num">Monto</th></tr>
@@ -246,7 +255,7 @@
     {% if data.categorias_mes %}
     <div class="card">
       <h2>% Facturación por categoría</h2>
-      {% for titulo, filas in [("Mes " ~ data.mes_actual, data.categorias_mes), ("Trimestre " ~ data.trimestre_actual, data.categorias_trimestre), ("Año " ~ data.anio_actual, data.categorias_anio)] %}
+      {% for titulo, filas in [(data.mes_actual | mesnombre, data.categorias_mes), (data.trimestre_actual | trimestrenombre, data.categorias_trimestre), ("Año " ~ data.anio_actual, data.categorias_anio)] %}
       <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
       <table>
         <tr><th>Categoría</th><th class="num">%</th><th class="num">Monto</th></tr>
@@ -265,7 +274,7 @@
     {% if data.bodegas_mes %}
     <div class="card">
       <h2>Resumen por bodega</h2>
-      {% for titulo, filas in [("Mes " ~ data.mes_actual, data.bodegas_mes), ("Trimestre " ~ data.trimestre_actual, data.bodegas_trimestre), ("Año " ~ data.anio_actual, data.bodegas_anio)] %}
+      {% for titulo, filas in [(data.mes_actual | mesnombre, data.bodegas_mes), (data.trimestre_actual | trimestrenombre, data.bodegas_trimestre), ("Año " ~ data.anio_actual, data.bodegas_anio)] %}
       <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
       <table>
         <tr><th>Bodega</th><th class="num">%</th><th class="num">Monto</th></tr>
@@ -282,7 +291,7 @@
     {% endif %}
 
     <div class="card">
-      <h2>Top clientes del mes</h2>
+      <h2>Top clientes de {{ data.mes_actual | mesnombre }}</h2>
       <canvas id="chartClientes"></canvas>
       <table>
         <tr><th>Cliente</th><th class="num">{{ 'Facturas' if data.hay_numfact else 'Compras' }}</th><th class="num">Monto</th></tr>
@@ -297,7 +306,7 @@
     </div>
 
     <div class="card">
-      <h2>Clientes que no compraron este mes</h2>
+      <h2>Clientes que no compraron en {{ data.mes_actual | mesnombre }}</h2>
       {% if data.clientes_inactivos %}
       <table>
         <tr><th>Cliente</th><th class="num">Histórico</th></tr>
@@ -315,7 +324,7 @@
 
     {% if data.clientes_nuevos %}
     <div class="card">
-      <h2>Clientes nuevos este mes</h2>
+      <h2>Clientes nuevos en {{ data.mes_actual | mesnombre }}</h2>
       <p>{% for c in data.clientes_nuevos %}<span class="badge">{{ c }}</span>{% endfor %}</p>
     </div>
     {% endif %}
@@ -350,7 +359,7 @@
       new Chart(document.getElementById('chartMensual'), {
         type: 'line',
         data: {
-          labels: mensual.map(m => m.anio_mes),
+          labels: mensual.map(m => m.mes_nombre),
           datasets: [{
             label: 'Ventas ($)',
             data: mensual.map(m => m.monto),

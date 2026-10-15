@@ -346,6 +346,7 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
         .reset_index()
         .sort_values("anio_mes")
     )
+    mensual["mes_nombre"] = mensual["anio_mes"].apply(nombre_mes)
 
     top_clientes = (
         dsel.groupby("cliente")["monto"].sum().sort_values(ascending=False).head(5).reset_index()
@@ -534,6 +535,37 @@ MESES_ES = {
     "julio": 7, "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10,
     "noviembre": 11, "diciembre": 12,
 }
+MESES_NOMBRE = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+]
+
+
+def nombre_mes(anio_mes):
+    """'2025-01' -> 'Enero 2025'"""
+    try:
+        anio, mes = anio_mes.split("-")
+        return f"{MESES_NOMBRE[int(mes) - 1]} {anio}"
+    except (ValueError, IndexError):
+        return anio_mes
+
+
+def meses_de_trimestre(periodo_trimestre):
+    """'2025-T4' -> (anio='2025', numero=4, meses_texto='Octubre, Noviembre, Diciembre')"""
+    anio, t = periodo_trimestre.split("-T")
+    t = int(t)
+    primer_mes = (t - 1) * 3
+    nombres = MESES_NOMBRE[primer_mes:primer_mes + 3]
+    return anio, t, ", ".join(nombres)
+
+
+def nombre_trimestre(periodo_trimestre):
+    anio_t, numero_t, meses_texto_t = meses_de_trimestre(periodo_trimestre)
+    return f"Trimestre {numero_t} de {anio_t} ({meses_texto_t})"
+
+
+app.jinja_env.filters["mesnombre"] = nombre_mes
+app.jinja_env.filters["trimestrenombre"] = nombre_trimestre
 
 
 def parse_anio_mes(mes_raw, anio_raw=None):
@@ -786,6 +818,11 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     anios_ordenados = sorted(df["anio"].unique())
     resumen_trimestral = build_periodos(df, "trimestre", trimestres_ordenados, "trimestre", hay_litros, hay_numfact)
     resumen_anual = build_periodos(df, "anio", anios_ordenados, "año", hay_litros, hay_numfact)
+    for entry in resumen_trimestral:
+        anio_t, numero_t, meses_texto_t = meses_de_trimestre(entry["periodo"])
+        entry["anio"] = anio_t
+        entry["numero"] = numero_t
+        entry["meses_texto"] = meses_texto_t
 
     trimestre_actual = trimestres_ordenados[-1]
     df_trimestre_actual = df[df["trimestre"] == trimestre_actual]
@@ -801,6 +838,7 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     for am, monto_pres in presupuestos_mes.items():
         presupuesto_por_anio[am[:4]] = presupuesto_por_anio.get(am[:4], 0) + monto_pres
 
+    resumen_mensual["mes_nombre"] = resumen_mensual["anio_mes"].apply(nombre_mes)
     resumen_mensual["presupuesto"] = resumen_mensual["anio_mes"].map(presupuestos_mes)
     resumen_mensual["cumplimiento_pct"] = (resumen_mensual["monto"] / resumen_mensual["presupuesto"] * 100).round(1)
     # Facturacion acumulada: suma corrida desde enero de cada año (se reinicia cada año nuevo)
@@ -1051,6 +1089,7 @@ def build_narrativa_mensual(df, meses_ordenados, hay_litros, hay_numfact):
 
         narrativas.append({
             "mes": mes,
+            "mes_nombre": nombre_mes(mes),
             "monto": round(total, 2),
             "crecimiento": round(crecimiento_mes, 1) if crecimiento_mes is not None else None,
             "texto": texto,

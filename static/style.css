@@ -213,6 +213,18 @@ canvas { width: 100% !important; max-height: 250px; }
   border-radius: 99px; padding: 3px 11px; font-size: 0.72rem; color: var(--text); margin: 0 6px 6px 0;
 }
 
+.section-divider {
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text);
+  margin: 30px 2px 12px;
+  padding-left: 12px;
+  border-left: 4px solid var(--accent);
+}
+.section-divider:first-child { margin-top: 6px; }
+
 .filter-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .filter-row label { margin: 0; white-space: nowrap; }
 .filter-row select { width: auto; flex: 1; }
