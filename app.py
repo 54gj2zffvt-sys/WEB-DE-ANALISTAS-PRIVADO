@@ -18,6 +18,7 @@ from flask_login import (
     login_required, current_user,
 )
 from flask_wtf import CSRFProtect
+from flask_wtf.csrf import CSRFError
 from werkzeug.security import generate_password_hash, check_password_hash
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -27,8 +28,17 @@ DB_PATH = os.path.join(DATA_DIR, "data.db")
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "cambia-esta-clave")
 app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024  # 15 MB
+# El token de seguridad no caduca por tiempo (solo si cambia la sesion/se cierra
+# sesion), para que no falle si alguien deja la pagina abierta un rato antes de subir.
+app.config["WTF_CSRF_TIME_LIMIT"] = None
 
 csrf = CSRFProtect(app)
+
+
+@app.errorhandler(CSRFError)
+def manejar_error_csrf(e):
+    flash("La página estuvo abierta mucho tiempo y se venció la sesión del formulario. Intenta de nuevo.", "error")
+    return redirect(url_for("index"))
 
 login_manager = LoginManager()
 login_manager.login_view = "login"
