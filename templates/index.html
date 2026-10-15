@@ -3,7 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Dashboard de Ventas</title>
+<title>Smart-Ventas</title>
+<link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/icon-32.png') }}">
+<link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='icons/icon-16.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/icon-180.png') }}">
+<meta name="theme-color" content="#7c96ff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Smart-Ventas">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -13,7 +21,7 @@
 <div class="topbar">
   <div class="brand">
     <span class="dot"></span>
-    <div>Dashboard de Ventas<br><small>{{ 'Vista completa' if current_user.rol == 'admin' else 'Tus ventas' }}</small></div>
+    <div>Smart-Ventas<br><small>{{ 'Vista completa' if current_user.rol == 'admin' else 'Tus ventas' }}</small></div>
   </div>
   <div class="who">
     {% if current_user.rol == 'admin' %}
@@ -64,7 +72,10 @@
     {% endif %}
 
     <div class="card">
-      <h2>Resumen de {{ data.mes_actual }}</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <h2 style="margin:0;">Resumen de {{ data.mes_actual }}</h2>
+        <a href="{{ url_for('export_pdf', bodega=bodega_sel) }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
+      </div>
       <div class="kpis">
         <div class="kpi-shell"><div class="kpi-core">
           <div class="label">Ventas del mes</div>
@@ -89,6 +100,16 @@
         <div class="kpi-shell"><div class="kpi-core">
           <div class="label">Productos vendidos</div>
           <div class="value">{{ data.n_productos_mes }}</div>
+        </div></div>
+        {% endif %}
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">Ventas totales {{ data.anio_actual }}</div>
+          <div class="value">${{ "{:,.0f}".format(data.total_anio_actual) }}</div>
+        </div></div>
+        {% if data.presupuesto_anio_actual %}
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">% presupuesto {{ data.anio_actual }}</div>
+          <div class="value {{ 'up' if data.cumplimiento_anio_actual >= 100 else '' }}">{{ "%.0f"|format(data.cumplimiento_anio_actual) }}%</div>
         </div></div>
         {% endif %}
       </div>
@@ -124,6 +145,58 @@
         </tr>
         {% endfor %}
       </table>
+    </div>
+
+    <div class="card">
+      <h2>Detalle mes a mes explicado</h2>
+      <ul class="insights">
+        {% for n in data.narrativa_mensual %}
+        <li>
+          <strong>{{ n.mes }}</strong> — {{ n.texto }}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    {% if data.resumen_trimestral|length > 1 %}
+    <div class="card">
+      <h2>Resumen por trimestre</h2>
+      <ul class="insights">
+        {% for t in data.resumen_trimestral %}
+        <li>
+          <strong>{{ t.periodo.replace('-T', ' · Trimestre ') }}</strong> — {{ t.texto }}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <h2>Conclusión anual y presupuesto</h2>
+      <ul class="insights">
+        {% for a in data.resumen_anual %}
+        <li>
+          <strong>Año {{ a.periodo }}</strong> — {{ a.texto }}
+          {% if a.presupuesto %}
+            <br><span style="color:var(--muted);">
+              Presupuesto: ${{ "{:,.0f}".format(a.presupuesto) }} —
+              <strong style="color: {{ 'var(--accent2)' if a.cumplimiento_pct >= 100 else 'var(--text)' }};">{{ "%.0f"|format(a.cumplimiento_pct) }}% cumplido</strong>
+            </span>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      <form method="post" action="{{ url_for('presupuesto') }}" class="filter-row" style="margin-top:12px;flex-wrap:wrap;">
+        <label>Año</label>
+        <select name="anio" style="flex:0 0 100px;">
+          {% for a in data.resumen_anual %}
+          <option value="{{ a.periodo }}">{{ a.periodo }}</option>
+          {% endfor %}
+        </select>
+        <label>Presupuesto $</label>
+        <input type="text" name="monto" placeholder="Ej. 3500000" style="flex:1;min-width:120px;">
+        <button type="submit" class="btn secondary">Guardar</button>
+      </form>
     </div>
 
     <div class="card">

@@ -3,9 +3,15 @@ import sqlite3
 import unicodedata
 from datetime import datetime
 from functools import wraps
+from io import BytesIO
 
 import pandas as pd
-from flask import Flask, request, render_template, redirect, url_for, flash, abort
+from flask import Flask, request, render_template, redirect, url_for, flash, abort, send_file
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import cm
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 from flask_login import (
     LoginManager, UserMixin, login_user, logout_user,
     login_required, current_user,
@@ -142,6 +148,15 @@ def init_db():
             creado_en TEXT
         )"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS presupuestos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            usuario TEXT NOT NULL,
+            anio TEXT NOT NULL,
+            monto REAL NOT NULL,
+            UNIQUE(usuario, anio)
+        )"""
+    )
     conn.commit()
 
     existe_admin = conn.execute("SELECT COUNT(*) AS n FROM usuarios").fetchone()["n"]
@@ -223,7 +238,7 @@ def logout():
 def index():
     bodega_sel = request.args.get("bodega") or None
     vendedor_filter = current_user.username if current_user.rol != "admin" else None
-    data = build_dashboard_data(bodega_sel, vendedor_filter)
+    data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username)
     conn = get_conn()
     if current_user.rol == "admin":
         lotes = conn.execute("SELECT * FROM lotes ORDER BY id DESC LIMIT 15").fetchall()
@@ -234,6 +249,21 @@ def index():
         ).fetchall()
     conn.close()
     return render_template("index.html", data=data, lotes=lotes, bodega_sel=bodega_sel)
+
+
+@app.route("/export/pdf")
+@login_required
+def export_pdf():
+    bodega_sel = request.args.get("bodega") or None
+    vendedor_filter = current_user.username if current_user.rol != "admin" else None
+    data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username)
+    if not data:
+        flash("No hay datos para exportar todavía.", "error")
+        return redirect(url_for("index"))
+
+    buffer = build_pdf_report(data, current_user)
+    filename = f"reporte-ventas-{data['mes_actual']}.pdf"
+    return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
 
 
 @app.route("/upload", methods=["POST"])
@@ -306,6 +336,36 @@ def upload():
     work["anio_mes"] = work["fecha"].dt.strftime("%Y-%m")
 
     conn = get_conn()
+
+    # Evitar duplicados: si una fila idéntica (misma fecha/cliente/producto/
+    # cantidad/monto/vendedor/factura) ya existe, no se vuelve a contar.
+    fecha_min, fecha_max = work["fecha"].min().strftime("%Y-%m-%d"), work["fecha"].max().strftime("%Y-%m-%d")
+    existentes = conn.execute(
+        "SELECT fecha, cliente, producto, cantidad, monto, vendedor, numfact FROM ventas "
+        "WHERE fecha BETWEEN ? AND ?",
+        (fecha_min, fecha_max),
+    ).fetchall()
+    claves_existentes = {
+        (r["fecha"], r["cliente"], r["producto"], round(r["cantidad"], 2), round(r["monto"], 2), r["vendedor"], r["numfact"])
+        for r in existentes
+    }
+    work["_clave"] = list(zip(
+        work["fecha"].dt.strftime("%Y-%m-%d"), work["cliente"], work["producto"],
+        work["cantidad"].round(2), work["monto"].round(2), work["vendedor"], work["numfact"],
+    ))
+    filas_antes = len(work)
+    work = work[~work["_clave"].isin(claves_existentes)].drop(columns="_clave")
+    duplicados = filas_antes - len(work)
+
+    if work.empty:
+        conn.close()
+        flash(
+            f"Las {filas_antes} filas de '{file.filename}' ya estaban cargadas antes "
+            "(no se agregó nada, para evitar duplicar tus ventas).",
+            "error",
+        )
+        return redirect(url_for("index"))
+
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO lotes (filename, uploaded_at, rows_count, uploaded_by) VALUES (?, ?, ?, ?)",
@@ -337,7 +397,10 @@ def upload():
     conn.commit()
     conn.close()
 
-    flash(f"Se cargaron {len(work)} filas de '{file.filename}' correctamente.", "ok")
+    msg = f"Se cargaron {len(work)} filas nuevas de '{file.filename}'."
+    if duplicados:
+        msg += f" ({duplicados} filas ya existían y no se contaron de nuevo.)"
+    flash(msg, "ok")
     return redirect(url_for("index"))
 
 
@@ -363,6 +426,37 @@ def reset_mine():
     conn.close()
     flash("Se borraron tus datos cargados.", "ok")
     return redirect(url_for("index"))
+
+
+@app.route("/presupuesto", methods=["POST"])
+@login_required
+def presupuesto():
+    anio = request.form.get("anio", "").strip()
+    monto_raw = request.form.get("monto", "").strip()
+    try:
+        monto = float(monto_raw)
+    except ValueError:
+        monto = None
+    if not anio or monto is None or monto <= 0:
+        flash("Ingresa un año y un monto de presupuesto válidos.", "error")
+        return redirect(url_for("index"))
+    conn = get_conn()
+    conn.execute(
+        "INSERT INTO presupuestos (usuario, anio, monto) VALUES (?, ?, ?) "
+        "ON CONFLICT(usuario, anio) DO UPDATE SET monto = excluded.monto",
+        (current_user.username, anio, monto),
+    )
+    conn.commit()
+    conn.close()
+    flash(f"Presupuesto {anio} actualizado a ${monto:,.0f}.", "ok")
+    return redirect(url_for("index"))
+
+
+def get_presupuestos(usuario):
+    conn = get_conn()
+    rows = conn.execute("SELECT anio, monto FROM presupuestos WHERE usuario = ?", (usuario,)).fetchall()
+    conn.close()
+    return {r["anio"]: r["monto"] for r in rows}
 
 
 @app.route("/admin/usuarios", methods=["GET", "POST"])
@@ -415,7 +509,7 @@ def admin_usuarios():
     return render_template("admin_usuarios.html", usuarios=usuarios)
 
 
-def build_dashboard_data(bodega_sel=None, vendedor_filter=None):
+def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupuesto=None):
     conn = get_conn()
     df_all = pd.read_sql_query("SELECT * FROM ventas", conn)
     conn.close()
@@ -507,6 +601,35 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None):
         .sort_values("anio_mes")
     )
 
+    narrativa_mensual = build_narrativa_mensual(df, meses_ordenados, hay_litros, hay_numfact)
+
+    df = df.copy()
+    df["anio"] = df["anio_mes"].str[:4]
+    df["mes_num"] = df["anio_mes"].str[5:7].astype(int)
+    df["trimestre"] = df["anio"] + "-T" + (((df["mes_num"] - 1) // 3) + 1).astype(str)
+
+    trimestres_ordenados = sorted(df["trimestre"].unique())
+    anios_ordenados = sorted(df["anio"].unique())
+    resumen_trimestral = build_periodos(df, "trimestre", trimestres_ordenados, "trimestre", hay_litros, hay_numfact)
+    resumen_anual = build_periodos(df, "anio", anios_ordenados, "año", hay_litros, hay_numfact)
+
+    presupuestos = get_presupuestos(username_presupuesto) if username_presupuesto else {}
+    for entry in resumen_anual:
+        pres = presupuestos.get(entry["periodo"])
+        if pres:
+            entry["presupuesto"] = round(pres, 2)
+            entry["cumplimiento_pct"] = round(entry["monto"] / pres * 100, 1)
+        else:
+            entry["presupuesto"] = None
+            entry["cumplimiento_pct"] = None
+
+    anio_actual = mes_actual[:4]
+    total_anio_actual = df[df["anio"] == anio_actual]["monto"].sum()
+    presupuesto_anio_actual = presupuestos.get(anio_actual)
+    cumplimiento_anio_actual = (
+        round(total_anio_actual / presupuesto_anio_actual * 100, 1) if presupuesto_anio_actual else None
+    )
+
     total_general = df["monto"].sum()
     top3_productos_monto = top_productos["monto"].head(3).sum() if not top_productos.empty else 0
     concentracion_productos = (top3_productos_monto / total_mes * 100) if total_mes else 0
@@ -557,6 +680,10 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None):
         "total_general": round(total_general, 2),
         "hay_litros": bool(hay_litros),
         "hay_numfact": hay_numfact,
+        "anio_actual": anio_actual,
+        "total_anio_actual": round(total_anio_actual, 2),
+        "presupuesto_anio_actual": round(presupuesto_anio_actual, 2) if presupuesto_anio_actual else None,
+        "cumplimiento_anio_actual": cumplimiento_anio_actual,
         "total_litros_mes": round(df_actual["cantidad_litros"].sum(), 1),
         "crecimiento": round(crecimiento, 1) if crecimiento is not None else None,
         "top_productos": top_productos.round(2).to_dict("records"),
@@ -569,10 +696,125 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None):
         "concentracion_clientes": round(concentracion_clientes, 1),
         "tendencia_productos": tendencia_productos,
         "insights": insights,
+        "narrativa_mensual": narrativa_mensual,
+        "resumen_trimestral": resumen_trimestral,
+        "resumen_anual": resumen_anual,
         "n_clientes_mes": len(clientes_mes_actual),
         "n_productos_mes": df_actual["producto"].nunique(),
         "bodegas_disponibles": bodegas_disponibles,
     }
+
+
+def summarize_period(d, hay_litros, hay_numfact):
+    total = d["monto"].sum()
+    n_clientes = d["cliente"].nunique()
+    n_productos = d["producto"].nunique()
+    top_producto = top_cliente = None
+    concentracion_top3 = 0
+    if not d.empty:
+        por_producto = d.groupby("producto")["monto"].sum().sort_values(ascending=False)
+        if not por_producto.empty:
+            top_producto = por_producto.index[0]
+            concentracion_top3 = (por_producto.head(3).sum() / total * 100) if total else 0
+        por_cliente = d.groupby("cliente")["monto"].sum()
+        if not por_cliente.empty:
+            top_cliente = por_cliente.idxmax()
+    n_transacciones = d["numfact"].nunique() if hay_numfact else len(d)
+    litros = d["cantidad_litros"].sum() if hay_litros else 0
+    return {
+        "total": total,
+        "n_clientes": n_clientes,
+        "n_productos": n_productos,
+        "top_producto": top_producto,
+        "top_cliente": top_cliente,
+        "n_transacciones": n_transacciones,
+        "litros": litros,
+        "concentracion_top3": concentracion_top3,
+    }
+
+
+def build_periodos(df, key_col, keys_ordenadas, label_singular, hay_litros, hay_numfact):
+    """Arma un resumen narrado por periodo (trimestre o año), mas reciente primero."""
+    etiqueta_transacciones = "facturas" if hay_numfact else "ventas"
+    out = []
+    for i, key in enumerate(keys_ordenadas):
+        d = df[df[key_col] == key]
+        s = summarize_period(d, hay_litros, hay_numfact)
+
+        crecimiento = None
+        if i > 0:
+            prev_total = df[df[key_col] == keys_ordenadas[i - 1]]["monto"].sum()
+            if prev_total:
+                crecimiento = (s["total"] - prev_total) / prev_total * 100
+
+        texto = f"${s['total']:,.0f} en ventas"
+        if crecimiento is not None:
+            texto += f", {'un alza' if crecimiento >= 0 else 'una baja'} de {abs(crecimiento):.1f}% vs el {label_singular} anterior"
+        texto += f". {s['n_clientes']} clientes y {s['n_transacciones']} {etiqueta_transacciones} en {s['n_productos']} productos distintos."
+        if s["top_producto"]:
+            texto += f" Producto líder: {s['top_producto']}."
+        if s["top_cliente"]:
+            texto += f" Cliente líder: {s['top_cliente']}."
+        if hay_litros and s["litros"]:
+            texto += f" {s['litros']:,.0f} litros vendidos."
+        if s["concentracion_top3"] >= 50:
+            texto += f" El {s['concentracion_top3']:.0f}% de las ventas vino de solo 3 productos."
+
+        out.append({
+            "periodo": key,
+            "monto": round(s["total"], 2),
+            "crecimiento": round(crecimiento, 1) if crecimiento is not None else None,
+            "texto": texto,
+        })
+    return list(reversed(out))
+
+
+def build_narrativa_mensual(df, meses_ordenados, hay_litros, hay_numfact):
+    """Genera un parrafo corto por cada mes del historico, mas reciente primero."""
+    narrativas = []
+    for idx, mes in enumerate(meses_ordenados):
+        d = df[df["anio_mes"] == mes]
+        total = d["monto"].sum()
+
+        crecimiento_mes = None
+        if idx > 0:
+            prev_total = df[df["anio_mes"] == meses_ordenados[idx - 1]]["monto"].sum()
+            if prev_total:
+                crecimiento_mes = (total - prev_total) / prev_total * 100
+
+        top_prod = top_cli = None
+        if not d.empty:
+            por_producto = d.groupby("producto")["monto"].sum()
+            if not por_producto.empty:
+                top_prod = por_producto.idxmax()
+            por_cliente = d.groupby("cliente")["monto"].sum()
+            if not por_cliente.empty:
+                top_cli = por_cliente.idxmax()
+
+        n_clientes = d["cliente"].nunique()
+        n_facturas = d["numfact"].nunique() if hay_numfact else len(d)
+
+        texto = f"${total:,.0f} en ventas"
+        if crecimiento_mes is not None:
+            texto += f", {'un alza' if crecimiento_mes >= 0 else 'una baja'} de {abs(crecimiento_mes):.1f}% vs el mes anterior"
+        etiqueta_transacciones = "facturas" if hay_numfact else "ventas"
+        texto += f". {n_clientes} clientes activos y {n_facturas} {etiqueta_transacciones}."
+        if top_prod:
+            texto += f" El producto más vendido fue {top_prod}."
+        if top_cli:
+            texto += f" El cliente que más compró fue {top_cli}."
+        if hay_litros:
+            litros_mes = d["cantidad_litros"].sum()
+            if litros_mes:
+                texto += f" Se vendieron {litros_mes:,.0f} litros en total."
+
+        narrativas.append({
+            "mes": mes,
+            "monto": round(total, 2),
+            "crecimiento": round(crecimiento_mes, 1) if crecimiento_mes is not None else None,
+            "texto": texto,
+        })
+    return list(reversed(narrativas))
 
 
 def build_insights(**k):
@@ -638,6 +880,91 @@ def build_insights(**k):
         insights.append("Sube al menos dos meses de datos para empezar a ver tendencias y comparativas más ricas.")
 
     return insights
+
+
+def build_pdf_report(data, user):
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=letter,
+        topMargin=1.5 * cm, bottomMargin=1.5 * cm, leftMargin=1.5 * cm, rightMargin=1.5 * cm,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("TituloReporte", parent=styles["Title"], textColor=colors.HexColor("#3348a8"))
+    h2_style = ParagraphStyle("H2Reporte", parent=styles["Heading2"], textColor=colors.HexColor("#4f5bd5"), spaceBefore=14)
+    normal = styles["BodyText"]
+
+    def tabla(titulo, headers, filas):
+        elems.append(Paragraph(titulo, h2_style))
+        if not filas:
+            elems.append(Paragraph("Sin datos.", normal))
+            elems.append(Spacer(1, 8))
+            return
+        t = Table([headers] + filas, repeatRows=1, hAlign="LEFT")
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#4f5bd5")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef0fb")]),
+        ]))
+        elems.append(t)
+        elems.append(Spacer(1, 10))
+
+    elems = []
+    scope = "Vista completa (todos los empleados)" if user.rol == "admin" else f"Ventas de {user.nombre or user.username}"
+    elems.append(Paragraph("Smart-Ventas — Reporte de Ventas", title_style))
+    elems.append(Paragraph(scope, normal))
+    elems.append(Paragraph(f"Generado el {datetime.now().strftime('%d/%m/%Y %H:%M')}", normal))
+    elems.append(Spacer(1, 12))
+
+    elems.append(Paragraph(f"Resumen de {data['mes_actual']}", h2_style))
+    elems.append(Paragraph(f"Ventas del mes: ${data['total_mes']:,.0f}", normal))
+    if data["crecimiento"] is not None:
+        elems.append(Paragraph(f"Vs. mes anterior: {data['crecimiento']:+.1f}%", normal))
+    elems.append(Paragraph(f"Clientes activos: {data['n_clientes_mes']}", normal))
+    if data["hay_litros"]:
+        elems.append(Paragraph(f"Litros vendidos: {data['total_litros_mes']:,.0f} L", normal))
+    elems.append(Spacer(1, 10))
+
+    elems.append(Paragraph("Lectura del analista", h2_style))
+    for i in data["insights"]:
+        elems.append(Paragraph(f"• {i}", normal))
+    elems.append(Spacer(1, 10))
+
+    tabla(
+        "Ventas mes a mes",
+        ["Mes", "Monto", "Clientes", "Productos"],
+        [[m["anio_mes"], f"${m['monto']:,.0f}", m["clientes"], m["productos"]] for m in data["resumen_mensual"]],
+    )
+    tabla(
+        "Top productos del mes",
+        ["Producto", "Cantidad", "Monto"],
+        [[p["producto"], f"{p['cantidad']:,.0f}", f"${p['monto']:,.0f}"] for p in data["top_productos"]],
+    )
+    tabla(
+        "Top clientes del mes",
+        ["Cliente", "Facturas", "Monto"],
+        [[c["cliente"], c["compras"], f"${c['monto']:,.0f}"] for c in data["top_clientes"]],
+    )
+    if data["clientes_inactivos"]:
+        tabla(
+            "Clientes que no compraron este mes",
+            ["Cliente", "Histórico"],
+            [[c["cliente"], f"${c['monto_historico']:,.0f}"] for c in data["clientes_inactivos"]],
+        )
+
+    if data.get("resumen_anual"):
+        elems.append(Paragraph("Conclusión anual", h2_style))
+        for a in data["resumen_anual"]:
+            texto = f"<b>{a['periodo']}</b>: {a['texto']}"
+            if a.get("presupuesto"):
+                texto += f" Presupuesto: ${a['presupuesto']:,.0f} — {a['cumplimiento_pct']:.0f}% cumplido."
+            elems.append(Paragraph(texto, normal))
+        elems.append(Spacer(1, 10))
+
+    doc.build(elems)
+    buffer.seek(0)
+    return buffer
 
 
 if __name__ == "__main__":
