@@ -38,6 +38,7 @@
   <div class="card">
     <h2>Nuevo empleado</h2>
     <form method="post" action="{{ url_for('admin_usuarios') }}" class="upload-row">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="accion" value="crear">
       <div>
         <label>Nombre completo</label>
@@ -76,11 +77,13 @@
           <td style="white-space:nowrap;">
             {% if u.id|string != current_user.id|string %}
             <form class="inline-form" method="post" action="{{ url_for('admin_usuarios') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="accion" value="toggle">
               <input type="hidden" name="user_id" value="{{ u.id }}">
               <button type="submit" class="icon-btn">{{ 'Desactivar' if u.activo else 'Activar' }}</button>
             </form>
             <form class="inline-form" method="post" action="{{ url_for('admin_usuarios') }}" onsubmit="return confirm('¿Eliminar a {{ u.username }}?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="accion" value="eliminar">
               <input type="hidden" name="user_id" value="{{ u.id }}">
               <button type="submit" class="icon-btn">Eliminar</button>

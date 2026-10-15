@@ -50,11 +50,13 @@
       Columnas del Excel: <b>Mes</b> (formato 2025-01, o nombre de mes + columna <b>Año</b>) y <b>Presupuesto</b> en dólares.
     </p>
     <form method="post" action="{{ url_for('presupuesto_upload') }}" enctype="multipart/form-data" class="filter-row" style="flex-wrap:wrap;margin-bottom:14px;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="file" name="archivo_presupuesto" accept=".xlsx,.xls" required style="flex:1;min-width:160px;">
       <button type="submit" class="btn">Cargar presupuesto <span class="icon-circle">↑</span></button>
     </form>
-    <p style="font-size:0.75rem;color:var(--muted);margin:10px 0 6px;">O una cifra anual rápida, repartida en partes iguales entre los 12 meses:</p>
+    <p style="font-size:0.75rem;color:var(--muted);margin:10px 0 6px;">O una cifra anual rápida, repartida en partes iguales entre los 12 meses (no toca meses que ya tengan un valor cargado por Excel):</p>
     <form method="post" action="{{ url_for('presupuesto_manual') }}" class="filter-row" style="flex-wrap:wrap;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>Año</label>
       <input type="text" name="anio" placeholder="2025" style="flex:0 0 90px;">
       <label>Presupuesto anual $</label>
@@ -66,6 +68,7 @@
   <div class="card">
     <h2>2. Cargar tu archivo de ventas</h2>
     <form class="upload-row" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="file" name="archivo" accept=".xlsx,.xls" required>
       <button type="submit" class="btn">Subir y analizar <span class="icon-circle">↑</span></button>
     </form>
@@ -102,6 +105,7 @@
           {% endfor %}
         </select>
         {% endif %}
+        {% if mes_sel %}<input type="hidden" name="mes" value="{{ mes_sel }}">{% endif %}
       </form>
     </div>
     {% endif %}
@@ -350,10 +354,12 @@
       </ul>
       {% if current_user.rol == 'admin' %}
       <form action="{{ url_for('reset') }}" method="post" onsubmit="return confirm('¿Seguro que quieres borrar TODOS los datos cargados, de todos los empleados? Esta acción no se puede deshacer.');" style="margin-top:12px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn danger-outline">Borrar todos los datos</button>
       </form>
       {% else %}
       <form action="{{ url_for('reset_mine') }}" method="post" onsubmit="return confirm('¿Seguro que quieres borrar TUS datos cargados? Esta acción no se puede deshacer.');" style="margin-top:12px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn danger-outline">Borrar mis datos</button>
       </form>
       {% endif %}

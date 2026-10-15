@@ -31,6 +31,7 @@
       {% endwith %}
 
       <form method="post" action="{{ url_for('login') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div>
           <label>Usuario</label>
           <input type="text" name="username" autocomplete="username" required autofocus>

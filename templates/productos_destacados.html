@@ -33,9 +33,19 @@
     Seguimiento dedicado para: {% for p in data.productos_buscados %}<span class="badge">{{ p }}</span>{% endfor %}
   </div>
 
-  {% if data.bodegas_disponibles %}
+  {% if data.bodegas_disponibles or (current_user.rol == 'admin' and data.vendedores_disponibles|length > 1) %}
   <div class="card" style="padding:14px 18px;">
-    <form method="get" action="{{ url_for('productos_destacados') }}" class="filter-row">
+    <form method="get" action="{{ url_for('productos_destacados') }}" class="filter-row" style="flex-wrap:wrap;">
+      {% if current_user.rol == 'admin' and data.vendedores_disponibles|length > 1 %}
+      <label>Vendedor</label>
+      <select name="vendedor" onchange="this.form.submit()">
+        <option value="">Todos</option>
+        {% for v in data.vendedores_disponibles %}
+        <option value="{{ v }}" {{ 'selected' if v == vendedor_sel else '' }}>{{ v }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      {% if data.bodegas_disponibles %}
       <label>Bodega</label>
       <select name="bodega" onchange="this.form.submit()">
         <option value="">Todas</option>
@@ -43,6 +53,7 @@
         <option value="{{ b }}" {{ 'selected' if b == bodega_sel else '' }}>{{ b }}</option>
         {% endfor %}
       </select>
+      {% endif %}
     </form>
   </div>
   {% endif %}

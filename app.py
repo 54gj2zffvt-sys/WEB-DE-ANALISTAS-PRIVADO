@@ -17,6 +17,7 @@ from flask_login import (
     LoginManager, UserMixin, login_user, logout_user,
     login_required, current_user,
 )
+from flask_wtf import CSRFProtect
 from werkzeug.security import generate_password_hash, check_password_hash
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -26,6 +27,8 @@ DB_PATH = os.path.join(DATA_DIR, "data.db")
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "cambia-esta-clave")
 app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024  # 15 MB
+
+csrf = CSRFProtect(app)
 
 login_manager = LoginManager()
 login_manager.login_view = "login"
@@ -263,7 +266,7 @@ def index():
         ).fetchall()
     conn.close()
     return render_template(
-        "index.html", data=data, lotes=lotes, bodega_sel=bodega_sel, vendedor_sel=vendedor_filter
+        "index.html", data=data, lotes=lotes, bodega_sel=bodega_sel, vendedor_sel=vendedor_filter, mes_sel=mes_sel
     )
 
 
@@ -290,9 +293,14 @@ PRODUCTOS_DESTACADOS = ["agroxico", "volta", "pyrix", "tridexim", "difroeco", "t
 @login_required
 def productos_destacados():
     bodega_sel = request.args.get("bodega") or None
-    vendedor_filter = current_user.username if current_user.rol != "admin" else None
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
     data = build_productos_destacados(bodega_sel, vendedor_filter)
-    return render_template("productos_destacados.html", data=data, bodega_sel=bodega_sel)
+    return render_template(
+        "productos_destacados.html", data=data, bodega_sel=bodega_sel, vendedor_sel=vendedor_filter
+    )
 
 
 def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
@@ -301,6 +309,8 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
     conn.close()
     if df.empty:
         return None
+
+    vendedores_disponibles = sorted(v for v in df["vendedor"].unique() if v)
 
     if vendedor_filter:
         df = df[df["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
@@ -330,6 +340,7 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
             "vacio": True,
             "productos_buscados": buscados,
             "bodegas_disponibles": bodegas_disponibles,
+            "vendedores_disponibles": vendedores_disponibles,
         }
 
     total = dsel["monto"].sum()
@@ -367,6 +378,7 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
         "total_monto": round(total, 2),
         "total_litros": round(dsel["cantidad_litros"].sum(), 1),
         "bodegas_disponibles": bodegas_disponibles,
+        "vendedores_disponibles": vendedores_disponibles,
     }
 
 
@@ -660,9 +672,18 @@ def presupuesto_manual():
         flash("Ingresa un año y un monto de presupuesto anual válidos.", "error")
         return redirect(url_for("index"))
     monto_mensual = round(monto_anual / 12, 2)
+    existentes = get_presupuestos_mensuales(current_user.username)
+    omitidos = 0
     for mes in range(1, 13):
-        guardar_presupuesto_mensual(current_user.username, f"{anio}-{mes:02d}", monto_mensual)
-    flash(f"Presupuesto {anio} repartido en partes iguales de ${monto_mensual:,.0f} por mes.", "ok")
+        anio_mes = f"{anio}-{mes:02d}"
+        if anio_mes in existentes:
+            omitidos += 1
+            continue
+        guardar_presupuesto_mensual(current_user.username, anio_mes, monto_mensual)
+    msg = f"Presupuesto {anio} repartido en partes iguales de ${monto_mensual:,.0f} por mes."
+    if omitidos:
+        msg += f" ({omitidos} meses ya tenían un valor cargado y no se tocaron.)"
+    flash(msg, "ok")
     return redirect(url_for("index"))
 
 
@@ -749,6 +770,12 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     idx_actual = meses_ordenados.index(mes_actual)
     mes_anterior = meses_ordenados[idx_actual - 1] if idx_actual > 0 else None
 
+    # anio_actual y trimestre_actual se derivan del mes seleccionado (no siempre el ultimo),
+    # para que el bloque de categorias/bodega por trimestre/anio coincida con el mes elegido.
+    anio_actual = mes_actual[:4]
+    mes_num_actual = int(mes_actual[5:7])
+    trimestre_actual = f"{anio_actual}-T{((mes_num_actual - 1) // 3) + 1}"
+
     df_actual = df[df["anio_mes"] == mes_actual]
     df_anterior = df[df["anio_mes"] == mes_anterior] if mes_anterior else pd.DataFrame(columns=df.columns)
     df_historico = df[df["anio_mes"] != mes_actual]
@@ -827,9 +854,8 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         entry["numero"] = numero_t
         entry["meses_texto"] = meses_texto_t
 
-    trimestre_actual = trimestres_ordenados[-1]
     df_trimestre_actual = df[df["trimestre"] == trimestre_actual]
-    df_anio_actual = df[df["anio"] == anios_ordenados[-1]]
+    df_anio_actual = df[df["anio"] == anio_actual]
     categorias_trimestre = build_breakdown(df_trimestre_actual, "categoria")
     bodegas_trimestre = build_breakdown(df_trimestre_actual, "bodega")
     categorias_anio = build_breakdown(df_anio_actual, "categoria")
@@ -870,7 +896,6 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
             entry["presupuesto"] = None
             entry["cumplimiento_pct"] = None
 
-    anio_actual = mes_actual[:4]
     total_anio_actual = df[df["anio"] == anio_actual]["monto"].sum()
     presupuesto_anio_actual = presupuesto_por_anio.get(anio_actual)
     cumplimiento_anio_actual = (
@@ -1157,8 +1182,8 @@ def build_insights(**k):
         mejor = resumen.loc[resumen["monto"].idxmax()]
         peor = resumen.loc[resumen["monto"].idxmin()]
         insights.append(
-            f"En lo que va del histórico cargado, el mejor mes fue {mejor['anio_mes']} (${mejor['monto']:,.0f}) "
-            f"y el más flojo {peor['anio_mes']} (${peor['monto']:,.0f})."
+            f"En lo que va del histórico cargado, el mejor mes fue {nombre_mes(mejor['anio_mes'])} (${mejor['monto']:,.0f}) "
+            f"y el más flojo {nombre_mes(peor['anio_mes'])} (${peor['monto']:,.0f})."
         )
 
     if not insights:
@@ -1209,6 +1234,17 @@ def build_pdf_report(data, user):
     elems.append(Paragraph(f"Clientes activos: {data['n_clientes_mes']}", normal))
     if data["hay_litros"]:
         elems.append(Paragraph(f"Litros vendidos: {data['total_litros_mes']:,.0f} L", normal))
+    elems.append(Paragraph(f"Ventas totales {data['anio_actual']}: ${data['total_anio_actual']:,.0f}", normal))
+    if data.get("presupuesto_mes_actual"):
+        elems.append(Paragraph(
+            f"Presupuesto del mes: ${data['presupuesto_mes_actual']:,.0f} "
+            f"({data['cumplimiento_mes_actual']:.0f}% cumplido)", normal
+        ))
+    if data.get("presupuesto_anio_actual"):
+        elems.append(Paragraph(
+            f"Presupuesto {data['anio_actual']}: ${data['presupuesto_anio_actual']:,.0f} "
+            f"({data['cumplimiento_anio_actual']:.0f}% cumplido)", normal
+        ))
     elems.append(Spacer(1, 10))
 
     elems.append(Paragraph("Lectura del analista", h2_style))
@@ -1216,16 +1252,38 @@ def build_pdf_report(data, user):
         elems.append(Paragraph(f"• {i}", normal))
     elems.append(Spacer(1, 10))
 
-    tabla(
-        "Ventas mes a mes",
-        ["Mes", "Monto", "Clientes", "Productos"],
-        [[m["anio_mes"], f"${m['monto']:,.0f}", m["clientes"], m["productos"]] for m in data["resumen_mensual"]],
-    )
+    encabezados_mes = ["Mes", "Monto", "Acumulado año"]
+    if data["hay_litros"]:
+        encabezados_mes.append("Litros")
+    encabezados_mes.append("Clientes")
+    encabezados_mes.append("% Presupuesto")
+    filas_mes = []
+    for m in data["resumen_mensual"]:
+        fila = [m["mes_nombre"], f"${m['monto']:,.0f}", f"${m['acumulado']:,.0f}"]
+        if data["hay_litros"]:
+            fila.append(f"{m['litros']:,.0f}")
+        fila.append(m["clientes"])
+        fila.append(f"{m['cumplimiento_pct']:.0f}%" if m.get("cumplimiento_pct") else "—")
+        filas_mes.append(fila)
+    tabla("Ventas mes a mes", encabezados_mes, filas_mes)
+
     tabla(
         "Top productos del mes",
         ["Producto", "Cantidad", "Monto"],
         [[p["producto"], f"{p['cantidad']:,.0f}", f"${p['monto']:,.0f}"] for p in data["top_productos"]],
     )
+    if data.get("categorias_mes"):
+        tabla(
+            "% Facturación por categoría (del mes)",
+            ["Categoría", "%", "Monto"],
+            [[c["label"], f"{c['pct']:.1f}%", f"${c['monto']:,.0f}"] for c in data["categorias_mes"]],
+        )
+    if data.get("bodegas_mes"):
+        tabla(
+            "Resumen por bodega (del mes)",
+            ["Bodega", "%", "Monto"],
+            [[b["label"], f"{b['pct']:.1f}%", f"${b['monto']:,.0f}"] for b in data["bodegas_mes"]],
+        )
     tabla(
         "Top clientes del mes",
         ["Cliente", "Facturas", "Monto"],
@@ -1237,6 +1295,12 @@ def build_pdf_report(data, user):
             ["Cliente", "Histórico"],
             [[c["cliente"], f"${c['monto_historico']:,.0f}"] for c in data["clientes_inactivos"]],
         )
+
+    if data.get("resumen_trimestral") and len(data["resumen_trimestral"]) > 1:
+        elems.append(Paragraph("Resumen por trimestre", h2_style))
+        for t in data["resumen_trimestral"]:
+            elems.append(Paragraph(f"<b>Trimestre {t['numero']} de {t['anio']}</b> ({t['meses_texto']}): {t['texto']}", normal))
+        elems.append(Spacer(1, 10))
 
     if data.get("resumen_anual"):
         elems.append(Paragraph("Conclusión anual", h2_style))
