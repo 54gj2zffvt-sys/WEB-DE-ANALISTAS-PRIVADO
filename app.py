@@ -307,7 +307,7 @@ def export_pdf():
 
     buffer = build_pdf_report(data, current_user)
     filename = f"reporte-ventas-{data['mes_actual']}.pdf"
-    return send_file(buffer, mimetype="application/pdf", as_attachment=False, download_name=filename)
+    return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
 
 
 @app.route("/pdf-viewer")
@@ -357,7 +357,7 @@ def export_pdf_productos():
 
     buffer = build_pdf_report_productos(data, current_user)
     filename = f"reporte-productos-clave-{data['anio_sel']}.pdf"
-    return send_file(buffer, mimetype="application/pdf", as_attachment=False, download_name=filename)
+    return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
 
 
 def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=None, comparar_anio=None):
@@ -576,7 +576,7 @@ def export_pdf_presupuesto():
 
     buffer = build_pdf_report_presupuesto(ctx, current_user)
     filename = f"reporte-presupuesto-{ctx['anio_sel']}.pdf"
-    return send_file(buffer, mimetype="application/pdf", as_attachment=False, download_name=filename)
+    return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
 
 
 def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):

@@ -6,39 +6,38 @@
 <title>{{ titulo }} · Smart-Ventas</title>
 <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/icon-32.png') }}">
 <meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; }
+  :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  .pdf-topbar {
-    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 10px; padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
-    background: #0a0a0a; border-bottom: 1px solid rgba(255,255,255,0.1);
+  html, body {
+    margin: 0; min-height: 100dvh; background: #000; color: #f3f4f8;
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
-  .pdf-topbar span {
-    color: #f3f4f8; font-weight: 700; font-size: 0.9rem;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  .wrap {
+    max-width: 420px; margin: 0 auto; text-align: center;
+    padding: calc(40px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px));
   }
-  .pdf-topbar a.close-btn {
-    flex-shrink: 0; display: flex; align-items: center; justify-content: center;
-    width: 34px; height: 34px; border-radius: 50%;
-    background: rgba(255,255,255,0.08); color: #f3f4f8;
-    text-decoration: none; font-size: 1.1rem; line-height: 1;
+  .icon { font-size: 2.8rem; margin-bottom: 14px; }
+  h1 { font-size: 1.15rem; margin: 0 0 8px; }
+  p.hint { color: #9297aa; font-size: 0.85rem; line-height: 1.5; margin: 0 0 30px; }
+  .btn {
+    display: block; width: 100%; padding: 14px; border-radius: 99px;
+    font-weight: 700; font-size: 0.95rem; text-decoration: none; margin-bottom: 12px;
+    font-family: inherit;
   }
-  .pdf-topbar a.close-btn:active { background: rgba(255,255,255,0.16); }
-  .pdf-frame {
-    position: fixed; left: 0; right: 0; bottom: 0;
-    top: calc(54px + env(safe-area-inset-top, 0px));
-    border: none; width: 100%;
-  }
+  .btn.primary { background: linear-gradient(135deg, #2f9ef0, #1f7fd1); color: #0a0c14; }
+  .btn.secondary { background: rgba(255,255,255,0.08); color: #f3f4f8; border: 1px solid rgba(255,255,255,0.16); }
 </style>
 </head>
 <body>
-  <div class="pdf-topbar">
-    <span>{{ titulo }}</span>
-    <a class="close-btn" href="{{ volver }}" title="Volver al dashboard">✕</a>
+  <div class="wrap">
+    <div class="icon">📄</div>
+    <h1>{{ titulo }}</h1>
+    <p class="hint">El PDF se abre en una pestaña nueva o se descarga directo, según tu teléfono. Esta pantalla se queda abierta — cuando termines, solo vuelve aquí.</p>
+    <a class="btn primary" href="{{ src }}" target="_blank" rel="noopener">Ver / descargar PDF</a>
+    <a class="btn secondary" href="{{ volver }}">✕ Volver al Dashboard</a>
   </div>
-  <iframe class="pdf-frame" src="{{ src }}"></iframe>
 </body>
 </html>
