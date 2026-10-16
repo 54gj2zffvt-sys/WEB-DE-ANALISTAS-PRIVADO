@@ -689,34 +689,6 @@ def presupuesto_upload():
     return redirect(url_for("index"))
 
 
-@app.route("/presupuesto/manual", methods=["POST"])
-@login_required
-def presupuesto_manual():
-    anio = request.form.get("anio", "").strip()
-    monto_raw = request.form.get("monto", "").strip()
-    try:
-        monto_anual = float(monto_raw)
-    except ValueError:
-        monto_anual = None
-    if not anio or monto_anual is None or monto_anual <= 0:
-        flash("Ingresa un año y un monto de presupuesto anual válidos.", "error")
-        return redirect(url_for("index"))
-    monto_mensual = round(monto_anual / 12, 2)
-    existentes = get_presupuestos_mensuales(current_user.username)
-    omitidos = 0
-    for mes in range(1, 13):
-        anio_mes = f"{anio}-{mes:02d}"
-        if anio_mes in existentes:
-            omitidos += 1
-            continue
-        guardar_presupuesto_mensual(current_user.username, anio_mes, monto_mensual)
-    msg = f"Presupuesto {anio} repartido en partes iguales de ${monto_mensual:,.0f} por mes."
-    if omitidos:
-        msg += f" ({omitidos} meses ya tenían un valor cargado y no se tocaron.)"
-    flash(msg, "ok")
-    return redirect(url_for("index"))
-
-
 def get_presupuestos_mensuales(usuario):
     conn = get_conn()
     rows = conn.execute("SELECT anio_mes, monto FROM presupuestos_mensuales WHERE usuario = ?", (usuario,)).fetchall()
