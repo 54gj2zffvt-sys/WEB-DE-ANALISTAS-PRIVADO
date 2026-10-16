@@ -464,20 +464,25 @@ def upload():
     conn = get_conn()
 
     # Evitar duplicados: si una fila idéntica (misma fecha/cliente/producto/
-    # cantidad/monto/vendedor/factura) ya existe, no se vuelve a contar.
+    # cantidad/monto/factura) ya existe, no se vuelve a contar. OJO: "vendedor"
+    # NO entra en la comparación a propósito -- cuando un empleado sube su Excel
+    # se le fuerza su propio usuario como vendedor, pero si luego el admin sube
+    # ESE MISMO archivo, usa el nombre tal cual viene en la columna "Vendedor"
+    # del Excel (texto distinto al usuario del empleado) y antes eso hacia que
+    # no se reconociera como la misma fila -> se duplicaba todo.
     fecha_min, fecha_max = work["fecha"].min().strftime("%Y-%m-%d"), work["fecha"].max().strftime("%Y-%m-%d")
     existentes = conn.execute(
-        "SELECT fecha, cliente, producto, cantidad, monto, vendedor, numfact FROM ventas "
+        "SELECT fecha, cliente, producto, cantidad, monto, numfact FROM ventas "
         "WHERE fecha BETWEEN ? AND ?",
         (fecha_min, fecha_max),
     ).fetchall()
     claves_existentes = {
-        (r["fecha"], r["cliente"], r["producto"], round(r["cantidad"], 2), round(r["monto"], 2), r["vendedor"], r["numfact"])
+        (r["fecha"], r["cliente"], r["producto"], round(r["cantidad"], 2), round(r["monto"], 2), r["numfact"])
         for r in existentes
     }
     work["_clave"] = list(zip(
         work["fecha"].dt.strftime("%Y-%m-%d"), work["cliente"], work["producto"],
-        work["cantidad"].round(2), work["monto"].round(2), work["vendedor"], work["numfact"],
+        work["cantidad"].round(2), work["monto"].round(2), work["numfact"],
     ))
     filas_antes = len(work)
     work = work[~work["_clave"].isin(claves_existentes)].drop(columns="_clave")
