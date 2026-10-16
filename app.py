@@ -403,6 +403,41 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
     }
 
 
+@app.route("/ventas-vs-presupuesto")
+@login_required
+def ventas_vs_presupuesto():
+    bodega_sel = request.args.get("bodega") or None
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
+    data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username, None)
+    if not data:
+        return render_template(
+            "ventas_vs_presupuesto.html", meses_anio=None, anio_sel=None, anios_disponibles=[],
+            bodega_sel=bodega_sel, vendedor_sel=vendedor_filter, bodegas_disponibles=[], vendedores_disponibles=[],
+        )
+
+    anios_disponibles = data["anios_disponibles"]
+    anio_sel = request.args.get("anio")
+    if anio_sel not in anios_disponibles:
+        anio_sel = anios_disponibles[-1]
+
+    meses_anio = [m for m in data["resumen_mensual"] if m["anio_mes"].startswith(anio_sel)]
+    total_real = round(sum(m["monto"] for m in meses_anio), 2)
+    total_presupuesto = sum(m["presupuesto"] for m in meses_anio if m.get("presupuesto"))
+    total_presupuesto = round(total_presupuesto, 2) if total_presupuesto else None
+    cumplimiento = round(total_real / total_presupuesto * 100, 1) if total_presupuesto else None
+
+    return render_template(
+        "ventas_vs_presupuesto.html",
+        meses_anio=meses_anio, anio_sel=anio_sel, anios_disponibles=anios_disponibles,
+        total_real=total_real, total_presupuesto=total_presupuesto, cumplimiento=cumplimiento,
+        bodega_sel=bodega_sel, vendedor_sel=vendedor_filter,
+        bodegas_disponibles=data.get("bodegas_disponibles"), vendedores_disponibles=data.get("vendedores_disponibles"),
+    )
+
+
 @app.route("/upload", methods=["POST"])
 @login_required
 def upload():
@@ -567,6 +602,26 @@ def reset_mine():
     conn.commit()
     conn.close()
     flash("Se borraron tus datos cargados.", "ok")
+    return redirect(url_for("index"))
+
+
+@app.route("/lote/<int:lote_id>/delete", methods=["POST"])
+@login_required
+def delete_lote(lote_id):
+    conn = get_conn()
+    lote = conn.execute("SELECT * FROM lotes WHERE id = ?", (lote_id,)).fetchone()
+    if not lote:
+        conn.close()
+        flash("Ese archivo ya no existe.", "error")
+        return redirect(url_for("index"))
+    if current_user.rol != "admin" and lote["uploaded_by"] != current_user.username:
+        conn.close()
+        abort(403)
+    conn.execute("DELETE FROM ventas WHERE lote_id = ?", (lote_id,))
+    conn.execute("DELETE FROM lotes WHERE id = ?", (lote_id,))
+    conn.commit()
+    conn.close()
+    flash(f"Se borró el archivo '{lote['filename']}'.", "ok")
     return redirect(url_for("index"))
 
 

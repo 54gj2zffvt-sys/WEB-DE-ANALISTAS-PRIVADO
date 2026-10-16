@@ -26,6 +26,7 @@
   </div>
   <div class="who">
     <a class="link" href="{{ url_for('productos_destacados') }}">Productos clave</a>
+    <a class="link" href="{{ url_for('ventas_vs_presupuesto') }}">Ventas vs presupuesto</a>
     {% if current_user.rol == 'admin' %}
       <a class="link" href="{{ url_for('admin_usuarios') }}">Usuarios</a>
     {% endif %}
@@ -118,7 +119,7 @@
           {% if bodega_sel %}<input type="hidden" name="bodega" value="{{ bodega_sel }}">{% endif %}
           {% if vendedor_sel and current_user.rol == 'admin' %}<input type="hidden" name="vendedor" value="{{ vendedor_sel }}">{% endif %}
         </form>
-        <a href="{{ url_for('export_pdf', bodega=bodega_sel, mes=(('A' ~ data.anio_sel) if data.es_anual else data.mes_actual)) }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
+        <a href="{{ url_for('export_pdf', bodega=bodega_sel, mes=(('A' ~ data.anio_sel) if data.es_anual else data.mes_actual)) }}" target="_blank" rel="noopener" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
       </div>
       <div class="kpi-hero">
         <div class="label">{{ 'Ventas del año' if data.es_anual else 'Ventas del mes' }}</div>
@@ -337,13 +338,19 @@
       <h2>{{ 'Lotes cargados (todos)' if current_user.rol == 'admin' else 'Tus archivos subidos' }}</h2>
       <ul class="lote-list">
         {% for l in lotes %}
-        <li>
-          {{ l.filename }} — {{ l.rows_count }} filas — {{ l.uploaded_at }}
-          {% if l.periodo_desde %}
-            — periodo:
-            {% if l.periodo_desde == l.periodo_hasta %}{{ l.periodo_desde | mesnombre }}{% else %}{{ l.periodo_desde | mesnombre }} a {{ l.periodo_hasta | mesnombre }}{% endif %}
-          {% endif %}
-          {% if current_user.rol == 'admin' %} — subido por {{ l.uploaded_by or '—' }}{% endif %}
+        <li style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span>
+            {{ l.filename }} — {{ l.rows_count }} filas — {{ l.uploaded_at }}
+            {% if l.periodo_desde %}
+              — periodo:
+              {% if l.periodo_desde == l.periodo_hasta %}{{ l.periodo_desde | mesnombre }}{% else %}{{ l.periodo_desde | mesnombre }} a {{ l.periodo_hasta | mesnombre }}{% endif %}
+            {% endif %}
+            {% if current_user.rol == 'admin' %} — subido por {{ l.uploaded_by or '—' }}{% endif %}
+          </span>
+          <form class="inline-form" action="{{ url_for('delete_lote', lote_id=l.id) }}" method="post" onsubmit="return confirm('¿Borrar el archivo {{ l.filename }} y todas sus ventas cargadas? Esta acción no se puede deshacer.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="icon-btn" title="Borrar este archivo">Borrar</button>
+          </form>
         </li>
         {% endfor %}
       </ul>

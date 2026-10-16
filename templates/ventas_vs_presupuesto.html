@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ventas vs presupuesto · Smart-Ventas</title>
+<link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/icon-32.png') }}">
+<link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='icons/icon-16.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/icon-180.png') }}">
+<meta name="theme-color" content="#2f9ef0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Smart-Ventas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ static_v('style.css') }}">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>Ventas vs presupuesto<br><small>Smart-Ventas</small></div>
+  </div>
+  <div class="who">
+    <a class="link" href="{{ url_for('index') }}">← Volver al dashboard</a>
+    <a class="link" href="{{ url_for('productos_destacados') }}">Productos clave</a>
+  </div>
+</div>
+
+<main>
+  {% if not anios_disponibles %}
+    <div class="card empty">
+      Aún no hay ventas cargadas.<br>Sube tu archivo de ventas para ver esta comparación.
+    </div>
+  {% else %}
+
+  <div class="card" style="padding:14px 18px;">
+    <form method="get" action="{{ url_for('ventas_vs_presupuesto') }}" class="filter-row" style="flex-wrap:wrap;">
+      <label>Año</label>
+      <select name="anio" onchange="this.form.submit()">
+        {% for a in anios_disponibles|reverse %}
+        <option value="{{ a }}" {{ 'selected' if a == anio_sel else '' }}>{{ a }}</option>
+        {% endfor %}
+      </select>
+      {% if current_user.rol == 'admin' and vendedores_disponibles|length > 1 %}
+      <label>Vendedor</label>
+      <select name="vendedor" onchange="this.form.submit()">
+        <option value="">Todos</option>
+        {% for v in vendedores_disponibles %}
+        <option value="{{ v }}" {{ 'selected' if v == vendedor_sel else '' }}>{{ v }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      {% if bodegas_disponibles %}
+      <label>Bodega</label>
+      <select name="bodega" onchange="this.form.submit()">
+        <option value="">Todas</option>
+        {% for b in bodegas_disponibles %}
+        <option value="{{ b }}" {{ 'selected' if b == bodega_sel else '' }}>{{ b }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+    </form>
+  </div>
+
+  <div class="kpi-hero">
+    <div class="label">Ventas reales {{ anio_sel }}</div>
+    <div class="value">${{ "{:,.0f}".format(total_real) }}</div>
+    {% if total_presupuesto %}
+      <span class="badge-cmp {{ 'up' if cumplimiento >= 100 else 'down' }}">
+        {{ cumplimiento }}% del presupuesto (${{ "{:,.0f}".format(total_presupuesto) }})
+      </span>
+    {% else %}
+      <span class="badge-cmp">Sin presupuesto cargado para {{ anio_sel }}</span>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Mes a mes — {{ anio_sel }}</h2>
+    <div class="admin-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Mes</th>
+            <th class="num">Venta real</th>
+            <th class="num">Presupuesto</th>
+            <th class="num">% cumplido</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in meses_anio %}
+          <tr>
+            <td>{{ m.mes_nombre }}</td>
+            <td class="num">${{ "{:,.0f}".format(m.monto) }}</td>
+            <td class="num">{{ "${:,.0f}".format(m.presupuesto) if m.presupuesto else "—" }}</td>
+            <td class="num">{{ "%.0f"|format(m.cumplimiento_pct) + "%" if m.cumplimiento_pct else "—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% endif %}
+</main>
+</body>
+</html>
