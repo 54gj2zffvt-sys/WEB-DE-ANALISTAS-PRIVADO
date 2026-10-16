@@ -1021,8 +1021,12 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     # Presupuesto: linea base mensual (en $) cargada por el usuario, cruzada contra ventas reales
     presupuestos_mes = get_presupuestos_mensuales(username_presupuesto) if username_presupuesto else {}
     presupuesto_por_anio = {}
+    presupuesto_por_trimestre = {}
     for am, monto_pres in presupuestos_mes.items():
         presupuesto_por_anio[am[:4]] = presupuesto_por_anio.get(am[:4], 0) + monto_pres
+        anio_am, mes_am = am.split("-")
+        trimestre_am = f"{anio_am}-T{((int(mes_am) - 1) // 3) + 1}"
+        presupuesto_por_trimestre[trimestre_am] = presupuesto_por_trimestre.get(trimestre_am, 0) + monto_pres
 
     resumen_mensual["mes_nombre"] = resumen_mensual["anio_mes"].apply(nombre_mes)
     resumen_mensual["presupuesto"] = resumen_mensual["anio_mes"].map(presupuestos_mes)
@@ -1052,16 +1056,31 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
             entry["presupuesto"] = None
             entry["cumplimiento_pct"] = None
 
+    for entry in resumen_trimestral:
+        pres = presupuesto_por_trimestre.get(entry["periodo"])
+        if pres:
+            entry["presupuesto"] = round(pres, 2)
+            entry["cumplimiento_pct"] = round(entry["monto"] / pres * 100, 1)
+        else:
+            entry["presupuesto"] = None
+            entry["cumplimiento_pct"] = None
+
     total_anio_actual = df[df["anio"] == anio_actual]["monto"].sum()
     presupuesto_anio_actual = presupuesto_por_anio.get(anio_actual)
     cumplimiento_anio_actual = (
         round(total_anio_actual / presupuesto_anio_actual * 100, 1) if presupuesto_anio_actual else None
+    )
+    diferencia_anio_actual = (
+        round(total_anio_actual - presupuesto_anio_actual, 2) if presupuesto_anio_actual else None
     )
     # En modo "año completo" el presupuesto del mes no aplica (se compararia el año
     # entero contra el presupuesto de un solo mes), ya con "% presupuesto {anio}" alcanza.
     presupuesto_mes_actual = None if es_anual else presupuestos_mes.get(mes_actual)
     cumplimiento_mes_actual = (
         round(total_mes / presupuesto_mes_actual * 100, 1) if presupuesto_mes_actual else None
+    )
+    diferencia_mes_actual = (
+        round(total_mes - presupuesto_mes_actual, 2) if presupuesto_mes_actual else None
     )
 
     total_general = df["monto"].sum()
@@ -1125,8 +1144,10 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         "total_anio_actual": round(total_anio_actual, 2),
         "presupuesto_anio_actual": round(presupuesto_anio_actual, 2) if presupuesto_anio_actual else None,
         "cumplimiento_anio_actual": cumplimiento_anio_actual,
+        "diferencia_anio_actual": diferencia_anio_actual,
         "presupuesto_mes_actual": round(presupuesto_mes_actual, 2) if presupuesto_mes_actual else None,
         "cumplimiento_mes_actual": cumplimiento_mes_actual,
+        "diferencia_mes_actual": diferencia_mes_actual,
         "total_litros_mes": round(df_actual["cantidad_litros"].sum(), 1),
         "crecimiento": round(crecimiento, 1) if crecimiento is not None else None,
         "top_productos": top_productos.round(2).to_dict("records"),
@@ -1327,9 +1348,13 @@ def build_insights(**k):
         )
 
     if k["clientes_nuevos"]:
+        nombres_nuevos = sorted(k["clientes_nuevos"])
+        listado = ", ".join(nombres_nuevos[:8])
+        if len(nombres_nuevos) > 8:
+            listado += f" y {len(nombres_nuevos) - 8} más"
         insights.append(
-            f"Este {palabra_periodo} llegaron {len(k['clientes_nuevos'])} clientes nuevos. Vale la pena identificar cómo te encontraron "
-            "para repetir ese canal."
+            f"Este {palabra_periodo} llegaron {len(k['clientes_nuevos'])} clientes nuevos: {listado}. "
+            "Vale la pena identificar cómo te encontraron para repetir ese canal."
         )
 
     tp = k["tendencia_productos"]

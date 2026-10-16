@@ -121,12 +121,22 @@
         </form>
         <a href="{{ url_for('export_pdf', bodega=bodega_sel, mes=(('A' ~ data.anio_sel) if data.es_anual else data.mes_actual)) }}" target="_blank" rel="noopener" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
       </div>
+      {% set pres_hero = data.presupuesto_anio_actual if data.es_anual else data.presupuesto_mes_actual %}
+      {% set cump_hero = data.cumplimiento_anio_actual if data.es_anual else data.cumplimiento_mes_actual %}
+      {% set dif_hero = data.diferencia_anio_actual if data.es_anual else data.diferencia_mes_actual %}
       <div class="kpi-hero">
         <div class="label">{{ 'Ventas del año' if data.es_anual else 'Ventas del mes' }}</div>
         <div class="value">${{ "{:,.0f}".format(data.total_mes) }}</div>
         <span class="badge-cmp {{ 'up' if data.crecimiento and data.crecimiento >= 0 else 'down' if data.crecimiento is not none else '' }}">
           {% if data.crecimiento is not none %}{{ "%+.1f"|format(data.crecimiento) }}% vs. {{ data.comparativo_label }}{% else %}Sin período anterior para comparar{% endif %}
         </span>
+        {% if pres_hero %}
+        <div>
+          <span class="badge-cmp {{ 'up' if dif_hero >= 0 else 'down' }}" style="margin-top:8px;">
+            {{ "%.0f"|format(cump_hero) }}% del presupuesto ({{ "{:+,.0f}".format(dif_hero) }})
+          </span>
+        </div>
+        {% endif %}
       </div>
       <div class="kpis kpis-secondary">
         <div class="kpi-shell"><div class="kpi-core">
@@ -213,33 +223,24 @@
     <div class="section-divider">📊 Detalle por trimestre</div>
     <details class="card">
       <summary>Resumen por trimestre</summary>
+      {% if data.resumen_trimestral|selectattr('presupuesto')|list %}
+      <canvas id="chartTrimestral" style="margin-bottom:14px;"></canvas>
+      {% endif %}
       <ul class="insights">
         {% for t in data.resumen_trimestral %}
         <li>
           <strong>Trimestre {{ t.numero }} de {{ t.anio }}</strong> <span style="color:var(--muted);">({{ t.meses_texto }})</span> — {{ t.texto }}
-        </li>
-        {% endfor %}
-      </ul>
-    </details>
-    {% endif %}
-
-    <div class="section-divider">📈 Resumen anual</div>
-    <details class="card">
-      <summary>Conclusión anual</summary>
-      <ul class="insights">
-        {% for a in data.resumen_anual %}
-        <li>
-          <strong>Año {{ a.periodo }}</strong> — {{ a.texto }}
-          {% if a.presupuesto %}
+          {% if t.presupuesto %}
             <br><span style="color:var(--muted);">
-              Presupuesto: ${{ "{:,.0f}".format(a.presupuesto) }} —
-              <strong style="color: {{ 'var(--accent2)' if a.cumplimiento_pct >= 100 else 'var(--text)' }};">{{ "%.0f"|format(a.cumplimiento_pct) }}% cumplido</strong>
+              Presupuesto: ${{ "{:,.0f}".format(t.presupuesto) }} —
+              <strong style="color: {{ 'var(--accent2)' if t.cumplimiento_pct >= 100 else 'var(--text)' }};">{{ "%.0f"|format(t.cumplimiento_pct) }}% cumplido</strong>
             </span>
           {% endif %}
         </li>
         {% endfor %}
       </ul>
     </details>
+    {% endif %}
 
     <div class="card">
       <h2>Top productos de {{ data.periodo_actual_label }}</h2>
@@ -334,6 +335,24 @@
     </div>
     {% endif %}
 
+    <div class="section-divider">📈 Resumen anual</div>
+    <details class="card">
+      <summary>Conclusión anual</summary>
+      <ul class="insights">
+        {% for a in data.resumen_anual %}
+        <li>
+          <strong>Año {{ a.periodo }}</strong> — {{ a.texto }}
+          {% if a.presupuesto %}
+            <br><span style="color:var(--muted);">
+              Presupuesto: ${{ "{:,.0f}".format(a.presupuesto) }} —
+              <strong style="color: {{ 'var(--accent2)' if a.cumplimiento_pct >= 100 else 'var(--text)' }};">{{ "%.0f"|format(a.cumplimiento_pct) }}% cumplido</strong>
+            </span>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+
     <div class="card">
       <h2>{{ 'Lotes cargados (todos)' if current_user.rol == 'admin' else 'Tus archivos subidos' }}</h2>
       <ul class="lote-list">
@@ -371,7 +390,32 @@
       const mensual = {{ data.resumen_mensual | tojson }};
       const productos = {{ data.top_productos | tojson }};
       const clientes = {{ data.top_clientes | tojson }};
+      const trimestral = {{ data.resumen_trimestral | tojson }};
       const axisColor = '#9297aa', gridColor = 'rgba(255,255,255,0.08)';
+
+      const elChartTrimestral = document.getElementById('chartTrimestral');
+      if (elChartTrimestral) {
+        const trimestralChrono = [...trimestral].reverse();
+        new Chart(elChartTrimestral, {
+          type: 'bar',
+          data: {
+            labels: trimestralChrono.map(t => `T${t.numero} ${t.anio}`),
+            datasets: [{
+              label: '% del presupuesto',
+              data: trimestralChrono.map(t => t.cumplimiento_pct),
+              backgroundColor: trimestralChrono.map(t => (t.cumplimiento_pct || 0) >= 100 ? '#27c97a' : '#2f9ef0'),
+              borderRadius: 6
+            }]
+          },
+          options: {
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { ticks: { color: axisColor }, grid: { color: gridColor } },
+              y: { ticks: { color: axisColor, callback: v => v + '%' }, grid: { color: gridColor } }
+            }
+          }
+        });
+      }
 
       new Chart(document.getElementById('chartMensual'), {
         type: 'line',
