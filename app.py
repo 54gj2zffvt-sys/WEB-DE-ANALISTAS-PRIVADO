@@ -269,11 +269,20 @@ def index():
         vendedor_filter = current_user.username
     data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username, mes_sel)
     conn = get_conn()
+    periodo_sql = """
+        SELECT l.*, MIN(v.anio_mes) AS periodo_desde, MAX(v.anio_mes) AS periodo_hasta
+        FROM lotes l
+        LEFT JOIN ventas v ON v.lote_id = l.id
+        {where}
+        GROUP BY l.id
+        ORDER BY l.id DESC
+        LIMIT 15
+    """
     if current_user.rol == "admin":
-        lotes = conn.execute("SELECT * FROM lotes ORDER BY id DESC LIMIT 15").fetchall()
+        lotes = conn.execute(periodo_sql.format(where="")).fetchall()
     else:
         lotes = conn.execute(
-            "SELECT * FROM lotes WHERE uploaded_by = ? ORDER BY id DESC LIMIT 15",
+            periodo_sql.format(where="WHERE l.uploaded_by = ?"),
             (current_user.username,),
         ).fetchall()
     conn.close()

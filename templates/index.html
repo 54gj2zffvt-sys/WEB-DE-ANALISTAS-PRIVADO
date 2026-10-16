@@ -339,6 +339,10 @@
         {% for l in lotes %}
         <li>
           {{ l.filename }} — {{ l.rows_count }} filas — {{ l.uploaded_at }}
+          {% if l.periodo_desde %}
+            — periodo:
+            {% if l.periodo_desde == l.periodo_hasta %}{{ l.periodo_desde | mesnombre }}{% else %}{{ l.periodo_desde | mesnombre }} a {{ l.periodo_hasta | mesnombre }}{% endif %}
+          {% endif %}
           {% if current_user.rol == 'admin' %} — subido por {{ l.uploaded_by or '—' }}{% endif %}
         </li>
         {% endfor %}
