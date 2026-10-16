@@ -490,6 +490,75 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=N
     return base
 
 
+@app.route("/ciclos-fumigacion")
+@login_required
+def ciclos_fumigacion():
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
+    cliente_sel = request.args.get("cliente") or None
+    data = build_ciclos_fumigacion(vendedor_filter, cliente_sel)
+    return render_template(
+        "ciclos_fumigacion.html", data=data, vendedor_sel=vendedor_filter, cliente_sel=cliente_sel
+    )
+
+
+def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None):
+    """Agrupa las compras de fungicidas de un cliente por factura (NumFact):
+    cada factura con fungicidas es un "ciclo" de fumigacion, ordenados por
+    fecha. Se necesita la columna NumFact y que Categoria/NomGrupo identifique
+    el grupo de fungicidas para poder armar esta lista."""
+    conn = get_conn()
+    df_all = pd.read_sql_query("SELECT * FROM ventas", conn)
+    conn.close()
+    if df_all.empty:
+        return None
+
+    vendedores_disponibles = sorted(v for v in df_all["vendedor"].unique() if v)
+    if vendedor_filter:
+        df_all = df_all[df_all["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
+        if df_all.empty:
+            return None
+
+    clientes_disponibles = sorted(c for c in df_all["cliente"].unique() if c)
+
+    resultado = {
+        "clientes_disponibles": clientes_disponibles,
+        "vendedores_disponibles": vendedores_disponibles,
+        "ciclos": None,
+        "sin_fungicidas": False,
+        "sin_numfact": False,
+    }
+    if not cliente_sel or cliente_sel not in clientes_disponibles:
+        return resultado
+
+    df = df_all[df_all["cliente"] == cliente_sel].copy()
+    df_fungicidas = df[df["categoria"].apply(lambda c: "fungicida" in normalize(c))]
+    if df_fungicidas.empty:
+        resultado["sin_fungicidas"] = True
+        return resultado
+
+    df_fungicidas = df_fungicidas[df_fungicidas["numfact"].astype(bool)]
+    if df_fungicidas.empty:
+        resultado["sin_numfact"] = True
+        return resultado
+
+    df_fungicidas["fecha_dt"] = pd.to_datetime(df_fungicidas["fecha"])
+    grupos = []
+    for numfact, g in df_fungicidas.groupby("numfact"):
+        fecha_min = g["fecha_dt"].min()
+        productos = sorted(g["producto"].astype(str).str.strip().unique())
+        grupos.append({"numfact": numfact, "fecha": fecha_min, "productos": productos})
+    grupos.sort(key=lambda x: (x["fecha"], x["numfact"]))
+    for i, g in enumerate(grupos, start=1):
+        g["ciclo"] = i
+        g["mes_nombre"] = f"{MESES_NOMBRE[g['fecha'].month - 1]} {g['fecha'].year}"
+        del g["fecha"]
+    resultado["ciclos"] = grupos
+    return resultado
+
+
 def build_resumen_mensual_global(bodega_sel=None, vendedor_filter=None, username_presupuesto=None):
     """Resumen mes a mes de TODOS los años cargados (sin acotar a uno solo).
 
