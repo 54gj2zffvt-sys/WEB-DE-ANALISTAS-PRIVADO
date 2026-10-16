@@ -437,10 +437,12 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=N
         monto_cmp_map = dsel_cmp.groupby("familia")["monto"].sum().to_dict()
         litros_cmp_map = dsel_cmp.groupby("familia")["cantidad_litros"].sum().to_dict()
         total_comparacion = dsel_cmp["monto"].sum()
+        total_litros_comparacion = dsel_cmp["cantidad_litros"].sum()
     else:
         monto_cmp_map = {}
         litros_cmp_map = {}
         total_comparacion = 0
+        total_litros_comparacion = 0
 
     resumen_producto["monto_comparacion"] = resumen_producto["familia"].str.lower().map(monto_cmp_map)
     resumen_producto["litros_comparacion"] = resumen_producto["familia"].str.lower().map(litros_cmp_map)
@@ -460,6 +462,11 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=N
         resumen_producto["variacion"].notna(), None
     )
     variacion_total = round((total - total_comparacion) / total_comparacion * 100, 1) if total_comparacion else None
+    total_litros_actual = dsel["cantidad_litros"].sum()
+    variacion_litros_total = (
+        round((total_litros_actual - total_litros_comparacion) / total_litros_comparacion * 100, 1)
+        if total_litros_comparacion else None
+    )
 
     mensual = (
         dsel.groupby("anio_mes")
@@ -483,9 +490,11 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=N
         "mensual": mensual.round(2).to_dict("records"),
         "top_clientes": top_clientes.round(2).to_dict("records"),
         "total_monto": round(total, 2),
-        "total_litros": round(dsel["cantidad_litros"].sum(), 1),
-        "total_comparacion": round(total_comparacion, 2) if total_comparacion else None,
+        "total_litros": round(total_litros_actual, 1),
+        "total_comparacion": round(total_comparacion, 2) if comparar_anio else None,
+        "total_litros_comparacion": round(total_litros_comparacion, 1) if comparar_anio else None,
         "variacion_total": variacion_total,
+        "variacion_litros_total": variacion_litros_total,
     })
     return base
 

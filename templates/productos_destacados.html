@@ -146,7 +146,28 @@
           {% endif %}
         </tr>
         {% endfor %}
+        <tr style="font-weight:700;border-top:2px solid var(--border-strong);">
+          <td>Total</td>
+          <td class="num">100.0%</td>
+          <td class="num">{{ "{:,.0f}".format(data.total_litros) }}</td>
+          <td class="num">${{ "{:,.0f}".format(data.total_monto) }}</td>
+          {% if data.comparar_anio %}
+          <td class="num" style="color:var(--muted);">{{ "{:,.0f}".format(data.total_litros_comparacion) if data.total_litros_comparacion is not none else "—" }}</td>
+          <td class="num" style="color:var(--muted);">{{ "${:,.0f}".format(data.total_comparacion) if data.total_comparacion is not none else "—" }}</td>
+          <td class="num">
+            {% if data.variacion_total is not none %}
+              <strong style="color: {{ 'var(--accent2)' if data.variacion_total >= 0 else 'var(--danger)' }};">{{ "%+.1f"|format(data.variacion_total) }}%</strong>
+            {% else %}—{% endif %}
+          </td>
+          {% endif %}
+        </tr>
       </table>
+      {% if data.comparar_anio and data.variacion_litros_total is not none %}
+      <p style="font-size:0.78rem;color:var(--muted);margin:10px 0 0;">
+        En litros: {{ "%+.1f"|format(data.variacion_litros_total) }}% vs {{ data.comparar_anio }}
+        ({{ "{:,.0f}".format(data.total_litros_comparacion) }} L).
+      </p>
+      {% endif %}
     </div>
 
     <div class="card">
