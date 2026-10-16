@@ -90,7 +90,10 @@
     {% endif %}
 
     <div class="card">
-      <h2>Resumen general — {{ data.anio_sel }}</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+        <h2 style="margin:0;">Resumen general — {{ data.anio_sel }}</h2>
+        <a href="{{ url_for('pdf_viewer', src=url_for('export_pdf_productos', bodega=bodega_sel, vendedor=vendedor_sel, anio=data.anio_sel, comparar=data.comparar_anio), volver=url_for('productos_destacados', bodega=bodega_sel, vendedor=vendedor_sel, anio=data.anio_sel, comparar=data.comparar_anio), titulo='Reporte de productos clave') }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
+      </div>
       <div class="kpis">
         <div class="kpi-shell"><div class="kpi-core">
           <div class="label">Ventas totales ($)</div>

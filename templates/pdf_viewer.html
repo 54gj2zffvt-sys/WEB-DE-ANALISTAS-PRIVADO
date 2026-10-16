@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ titulo }} · Smart-Ventas</title>
+<link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/icon-32.png') }}">
+<meta name="theme-color" content="#000000">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; }
+  * { box-sizing: border-box; }
+  .pdf-topbar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+    background: #0a0a0a; border-bottom: 1px solid rgba(255,255,255,0.1);
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  .pdf-topbar span {
+    color: #f3f4f8; font-weight: 700; font-size: 0.9rem;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pdf-topbar a.close-btn {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; border-radius: 50%;
+    background: rgba(255,255,255,0.08); color: #f3f4f8;
+    text-decoration: none; font-size: 1.1rem; line-height: 1;
+  }
+  .pdf-topbar a.close-btn:active { background: rgba(255,255,255,0.16); }
+  .pdf-frame {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    top: calc(54px + env(safe-area-inset-top, 0px));
+    border: none; width: 100%;
+  }
+</style>
+</head>
+<body>
+  <div class="pdf-topbar">
+    <span>{{ titulo }}</span>
+    <a class="close-btn" href="{{ volver }}" title="Volver al dashboard">✕</a>
+  </div>
+  <iframe class="pdf-frame" src="{{ src }}"></iframe>
+</body>
+</html>

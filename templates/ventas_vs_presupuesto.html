@@ -72,6 +72,10 @@
     </form>
   </div>
 
+  <div style="text-align:right;margin-bottom:12px;">
+    <a href="{{ url_for('pdf_viewer', src=url_for('export_pdf_presupuesto', bodega=bodega_sel, vendedor=vendedor_sel, anio=anio_sel, comparar=comparar_anio), volver=url_for('ventas_vs_presupuesto', bodega=bodega_sel, vendedor=vendedor_sel, anio=anio_sel, comparar=comparar_anio), titulo='Reporte de ventas vs presupuesto') }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
+  </div>
+
   <div class="kpi-hero">
     <div class="label">Ventas reales {{ anio_sel }}</div>
     <div class="value">${{ "{:,.0f}".format(total_real) }}</div>

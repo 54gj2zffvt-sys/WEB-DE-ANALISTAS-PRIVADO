@@ -307,7 +307,18 @@ def export_pdf():
 
     buffer = build_pdf_report(data, current_user)
     filename = f"reporte-ventas-{data['mes_actual']}.pdf"
-    return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
+    return send_file(buffer, mimetype="application/pdf", as_attachment=False, download_name=filename)
+
+
+@app.route("/pdf-viewer")
+@login_required
+def pdf_viewer():
+    src = request.args.get("src", "")
+    if not src.startswith("/export/pdf"):
+        abort(400)
+    volver = request.args.get("volver") or url_for("index")
+    titulo = request.args.get("titulo") or "Reporte"
+    return render_template("pdf_viewer.html", src=src, volver=volver, titulo=titulo)
 
 
 PRODUCTOS_DESTACADOS = ["agroxico", "volta", "pyrix", "tridexim", "difroeco", "tolner"]
@@ -327,6 +338,26 @@ def productos_destacados():
     return render_template(
         "productos_destacados.html", data=data, bodega_sel=bodega_sel, vendedor_sel=vendedor_filter
     )
+
+
+@app.route("/export/pdf/productos")
+@login_required
+def export_pdf_productos():
+    bodega_sel = request.args.get("bodega") or None
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
+    anio_sel = request.args.get("anio") or None
+    comparar_anio = request.args.get("comparar") or None
+    data = build_productos_destacados(bodega_sel, vendedor_filter, anio_sel, comparar_anio)
+    if not data or data.get("vacio"):
+        flash("No hay datos de productos clave para exportar todavía.", "error")
+        return redirect(url_for("productos_destacados"))
+
+    buffer = build_pdf_report_productos(data, current_user)
+    filename = f"reporte-productos-clave-{data['anio_sel']}.pdf"
+    return send_file(buffer, mimetype="application/pdf", as_attachment=False, download_name=filename)
 
 
 def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=None, comparar_anio=None):
@@ -526,13 +557,39 @@ def ventas_vs_presupuesto():
         vendedor_filter = request.args.get("vendedor") or None
     else:
         vendedor_filter = current_user.username
+    ctx = calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter)
+    return render_template("ventas_vs_presupuesto.html", **ctx)
+
+
+@app.route("/export/pdf/presupuesto")
+@login_required
+def export_pdf_presupuesto():
+    bodega_sel = request.args.get("bodega") or None
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
+    ctx = calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter)
+    if not ctx.get("anio_sel"):
+        flash("No hay datos de ventas vs presupuesto para exportar todavía.", "error")
+        return redirect(url_for("ventas_vs_presupuesto"))
+
+    buffer = build_pdf_report_presupuesto(ctx, current_user)
+    filename = f"reporte-presupuesto-{ctx['anio_sel']}.pdf"
+    return send_file(buffer, mimetype="application/pdf", as_attachment=False, download_name=filename)
+
+
+def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):
     data = build_resumen_mensual_global(bodega_sel, vendedor_filter, current_user.username)
     if not data:
-        return render_template(
-            "ventas_vs_presupuesto.html", meses_anio=None, anio_sel=None, anios_disponibles=[],
-            bodega_sel=bodega_sel, vendedor_sel=vendedor_filter, bodegas_disponibles=[], vendedores_disponibles=[],
-            otros_anios=[], comparar_anio=None, meses_comparacion=None, resumen_comparacion=None,
-        )
+        return {
+            "meses_anio": None, "anio_sel": None, "anios_disponibles": [],
+            "bodega_sel": bodega_sel, "vendedor_sel": vendedor_filter,
+            "bodegas_disponibles": [], "vendedores_disponibles": [],
+            "otros_anios": [], "comparar_anio": None, "meses_comparacion": None, "resumen_comparacion": None,
+            "total_real": None, "total_presupuesto": None, "cumplimiento": None,
+            "pct_anio_transcurrido": None, "mes_actual_real_nombre": None,
+        }
 
     anios_disponibles = data["anios_disponibles"]
     anio_sel = request.args.get("anio")
@@ -593,16 +650,15 @@ def ventas_vs_presupuesto():
             ),
         }
 
-    return render_template(
-        "ventas_vs_presupuesto.html",
-        meses_anio=meses_anio, anio_sel=anio_sel, anios_disponibles=anios_disponibles,
-        total_real=total_real, total_presupuesto=total_presupuesto, cumplimiento=cumplimiento,
-        bodega_sel=bodega_sel, vendedor_sel=vendedor_filter,
-        bodegas_disponibles=data.get("bodegas_disponibles"), vendedores_disponibles=data.get("vendedores_disponibles"),
-        otros_anios=otros_anios, comparar_anio=comparar_anio,
-        meses_comparacion=meses_comparacion, resumen_comparacion=resumen_comparacion,
-        pct_anio_transcurrido=pct_anio_transcurrido, mes_actual_real_nombre=mes_actual_real_nombre,
-    )
+    return {
+        "meses_anio": meses_anio, "anio_sel": anio_sel, "anios_disponibles": anios_disponibles,
+        "total_real": total_real, "total_presupuesto": total_presupuesto, "cumplimiento": cumplimiento,
+        "bodega_sel": bodega_sel, "vendedor_sel": vendedor_filter,
+        "bodegas_disponibles": data.get("bodegas_disponibles"), "vendedores_disponibles": data.get("vendedores_disponibles"),
+        "otros_anios": otros_anios, "comparar_anio": comparar_anio,
+        "meses_comparacion": meses_comparacion, "resumen_comparacion": resumen_comparacion,
+        "pct_anio_transcurrido": pct_anio_transcurrido, "mes_actual_real_nombre": mes_actual_real_nombre,
+    }
 
 
 @app.route("/upload", methods=["POST"])
@@ -1732,6 +1788,172 @@ def build_pdf_report(data, user):
                 texto += f" Presupuesto: ${a['presupuesto']:,.0f} — {a['cumplimiento_pct']:.0f}% cumplido."
             elems.append(Paragraph(texto, normal))
         elems.append(Spacer(1, 10))
+
+    doc.build(elems)
+    buffer.seek(0)
+    return buffer
+
+
+def build_pdf_report_productos(data, user):
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=letter,
+        topMargin=1.5 * cm, bottomMargin=1.5 * cm, leftMargin=1.5 * cm, rightMargin=1.5 * cm,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("TituloReporte", parent=styles["Title"], textColor=colors.HexColor("#3348a8"))
+    h2_style = ParagraphStyle("H2Reporte", parent=styles["Heading2"], textColor=colors.HexColor("#4f5bd5"), spaceBefore=14)
+    normal = styles["BodyText"]
+    elems = []
+
+    def tabla(titulo, headers, filas):
+        elems.append(Paragraph(titulo, h2_style))
+        if not filas:
+            elems.append(Paragraph("Sin datos.", normal))
+            elems.append(Spacer(1, 8))
+            return
+        t = Table([headers] + filas, repeatRows=1, hAlign="LEFT")
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#4f5bd5")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef0fb")]),
+        ]))
+        elems.append(t)
+        elems.append(Spacer(1, 10))
+
+    scope = "Vista completa (todos los empleados)" if user.rol == "admin" else f"Ventas de {user.nombre or user.username}"
+    elems.append(Paragraph("Smart-Ventas — Productos clave", title_style))
+    elems.append(Paragraph(scope, normal))
+    elems.append(Paragraph(f"Generado el {datetime.now().strftime('%d/%m/%Y %H:%M')}", normal))
+    elems.append(Spacer(1, 12))
+
+    elems.append(Paragraph(f"Resumen general — {data['anio_sel']}", h2_style))
+    elems.append(Paragraph(f"Ventas totales: ${data['total_monto']:,.0f}", normal))
+    elems.append(Paragraph(f"Litros totales: {data['total_litros']:,.0f} L", normal))
+    if data.get("comparar_anio"):
+        if data.get("total_comparacion"):
+            elems.append(Paragraph(
+                f"Vs. {data['comparar_anio']}: {data['variacion_total']:+.1f}% (${data['total_comparacion']:,.0f})",
+                normal,
+            ))
+        else:
+            elems.append(Paragraph(f"{data['comparar_anio']} no tiene ventas de estos productos.", normal))
+    elems.append(Spacer(1, 10))
+
+    headers_prod = ["Producto", "%", "Litros", "Monto"]
+    if data.get("comparar_anio"):
+        headers_prod += [f"Litros {data['comparar_anio']}", f"Monto {data['comparar_anio']}", "Variación"]
+    filas_prod = []
+    for p in data["resumen_producto"]:
+        fila = [p["familia"], f"{p['pct']:.1f}%", f"{p['litros']:,.0f}", f"${p['monto']:,.0f}"]
+        if data.get("comparar_anio"):
+            fila.append(f"{p['litros_comparacion']:,.0f}" if p.get("litros_comparacion") is not None else "—")
+            fila.append(f"${p['monto_comparacion']:,.0f}" if p.get("monto_comparacion") is not None else "—")
+            fila.append(f"{p['variacion']:+.1f}%" if p.get("variacion") is not None else "—")
+        filas_prod.append(fila)
+    tabla(f"Resumen por producto — {data['anio_sel']}", headers_prod, filas_prod)
+
+    tabla(
+        f"Ventas mensuales — {data['anio_sel']}",
+        ["Mes", "Monto", "Litros"],
+        [[m["mes_nombre"], f"${m['monto']:,.0f}", f"{m['litros']:,.0f}"] for m in data["mensual"]],
+    )
+    tabla(
+        f"Top 5 clientes — {data['anio_sel']}",
+        ["Cliente", "Monto"],
+        [[c["cliente"], f"${c['monto']:,.0f}"] for c in data["top_clientes"]],
+    )
+
+    doc.build(elems)
+    buffer.seek(0)
+    return buffer
+
+
+def build_pdf_report_presupuesto(ctx, user):
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=letter,
+        topMargin=1.5 * cm, bottomMargin=1.5 * cm, leftMargin=1.5 * cm, rightMargin=1.5 * cm,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("TituloReporte", parent=styles["Title"], textColor=colors.HexColor("#3348a8"))
+    h2_style = ParagraphStyle("H2Reporte", parent=styles["Heading2"], textColor=colors.HexColor("#4f5bd5"), spaceBefore=14)
+    normal = styles["BodyText"]
+    elems = []
+
+    def tabla(titulo, headers, filas):
+        elems.append(Paragraph(titulo, h2_style))
+        if not filas:
+            elems.append(Paragraph("Sin datos.", normal))
+            elems.append(Spacer(1, 8))
+            return
+        t = Table([headers] + filas, repeatRows=1, hAlign="LEFT")
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#4f5bd5")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef0fb")]),
+        ]))
+        elems.append(t)
+        elems.append(Spacer(1, 10))
+
+    scope = "Vista completa (todos los empleados)" if user.rol == "admin" else f"Ventas de {user.nombre or user.username}"
+    elems.append(Paragraph("Smart-Ventas — Ventas vs presupuesto", title_style))
+    elems.append(Paragraph(scope, normal))
+    elems.append(Paragraph(f"Generado el {datetime.now().strftime('%d/%m/%Y %H:%M')}", normal))
+    elems.append(Spacer(1, 12))
+
+    elems.append(Paragraph(f"Ventas reales {ctx['anio_sel']}", h2_style))
+    elems.append(Paragraph(f"Total: ${ctx['total_real']:,.0f}", normal))
+    if ctx.get("total_presupuesto"):
+        elems.append(Paragraph(
+            f"{ctx['cumplimiento']:.0f}% del presupuesto anual (${ctx['total_presupuesto']:,.0f})", normal
+        ))
+    if ctx.get("pct_anio_transcurrido"):
+        elems.append(Paragraph(
+            f"Vamos en {ctx['mes_actual_real_nombre']} ({ctx['pct_anio_transcurrido']}% del año transcurrido)", normal
+        ))
+    elems.append(Spacer(1, 10))
+
+    tabla(
+        f"Mes a mes — {ctx['anio_sel']}",
+        ["Mes", "Venta real", "Presupuesto", "% cumplido"],
+        [
+            [
+                m["mes_nombre"],
+                f"${m['monto']:,.0f}" if m.get("tiene_venta_real") else "—",
+                f"${m['presupuesto']:,.0f}" if m.get("presupuesto") else "—",
+                f"{m['cumplimiento_pct']:.0f}%" if m.get("cumplimiento_pct") else "—",
+            ]
+            for m in ctx["meses_anio"]
+        ],
+    )
+
+    if ctx.get("comparar_anio") and ctx.get("meses_comparacion"):
+        if ctx["resumen_comparacion"].get("total_comparacion"):
+            elems.append(Paragraph(
+                f"{ctx['anio_sel']} vs {ctx['comparar_anio']}: "
+                f"{ctx['resumen_comparacion']['variacion_total']:+.1f}% "
+                f"(vs ${ctx['resumen_comparacion']['total_comparacion']:,.0f})",
+                normal,
+            ))
+            elems.append(Spacer(1, 6))
+        tabla(
+            f"Mes a mes — {ctx['anio_sel']} vs {ctx['comparar_anio']}",
+            ["Mes", ctx["anio_sel"], ctx["comparar_anio"], "Variación"],
+            [
+                [
+                    m["mes_nombre"],
+                    f"${m['monto_actual']:,.0f}",
+                    f"${m['monto_comparacion']:,.0f}" if m.get("monto_comparacion") is not None else "—",
+                    f"{m['variacion']:+.1f}%" if m.get("variacion") is not None else "—",
+                ]
+                for m in ctx["meses_comparacion"]
+            ],
+        )
 
     doc.build(elems)
     buffer.seek(0)
