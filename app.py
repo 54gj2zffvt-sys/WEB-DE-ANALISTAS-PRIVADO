@@ -433,9 +433,27 @@ def build_resumen_mensual_global(bodega_sel=None, vendedor_filter=None, username
 
     presupuestos_mes = get_presupuestos_mensuales(username_presupuesto) if username_presupuesto else {}
     resumen = df.groupby("anio_mes")["monto"].sum().reset_index().sort_values("anio_mes")
+
+    # Completar con los meses que ya tienen presupuesto cargado pero todavia
+    # no tienen venta real (meses futuros del año): asi el presupuesto anual
+    # se ve completo en la tabla, marcados como "tiene_venta_real"=False para
+    # no mostrarles un 0% de cumplimiento enganoso (un mes que aun no pasa no
+    # ha "incumplido" nada).
+    meses_con_venta = set(resumen["anio_mes"])
+    faltantes = sorted(set(presupuestos_mes.keys()) - meses_con_venta)
+    if faltantes:
+        resumen = pd.concat(
+            [resumen, pd.DataFrame({"anio_mes": faltantes, "monto": 0.0})], ignore_index=True
+        ).sort_values("anio_mes")
+
+    resumen["tiene_venta_real"] = resumen["anio_mes"].isin(meses_con_venta)
     resumen["mes_nombre"] = resumen["anio_mes"].apply(nombre_mes)
     resumen["presupuesto"] = resumen["anio_mes"].map(presupuestos_mes)
-    resumen["cumplimiento_pct"] = (resumen["monto"] / resumen["presupuesto"] * 100).round(1)
+    con_pres_y_venta = resumen["tiene_venta_real"] & resumen["presupuesto"].notna()
+    resumen["cumplimiento_pct"] = None
+    resumen.loc[con_pres_y_venta, "cumplimiento_pct"] = (
+        resumen.loc[con_pres_y_venta, "monto"] / resumen.loc[con_pres_y_venta, "presupuesto"] * 100
+    ).round(1)
     resumen["presupuesto"] = resumen["presupuesto"].astype(object).where(resumen["presupuesto"].notna(), None)
     resumen["cumplimiento_pct"] = resumen["cumplimiento_pct"].astype(object).where(resumen["cumplimiento_pct"].notna(), None)
 
@@ -470,10 +488,19 @@ def ventas_vs_presupuesto():
 
     resumen_por_anio_mes = {m["anio_mes"]: m for m in data["resumen_mensual"]}
     meses_anio = [m for m in data["resumen_mensual"] if m["anio_mes"].startswith(anio_sel)]
+    # total_presupuesto suma el presupuesto de TODO el año (incluyendo meses que
+    # todavia no tienen venta real cargada), para que el % se compare contra el
+    # presupuesto anual completo. total_real solo cuenta lo que si se ha vendido.
     total_real = round(sum(m["monto"] for m in meses_anio), 2)
     total_presupuesto = sum(m["presupuesto"] for m in meses_anio if m.get("presupuesto"))
     total_presupuesto = round(total_presupuesto, 2) if total_presupuesto else None
     cumplimiento = round(total_real / total_presupuesto * 100, 1) if total_presupuesto else None
+
+    # % del año ya transcurrido segun la fecha real de hoy (no segun los datos
+    # cargados), para poder comparar el ritmo: "vamos en el mes X (Y% del año)".
+    hoy = datetime.now()
+    pct_anio_transcurrido = round(hoy.month / 12 * 100, 1) if anio_sel == str(hoy.year) else None
+    mes_actual_real_nombre = MESES_NOMBRE[hoy.month - 1] if anio_sel == str(hoy.year) else None
 
     # Comparador de años: independiente del presupuesto. Si el año elegido
     # esta incompleto (ej. solo hay datos hasta septiembre), compara contra
@@ -519,6 +546,7 @@ def ventas_vs_presupuesto():
         bodegas_disponibles=data.get("bodegas_disponibles"), vendedores_disponibles=data.get("vendedores_disponibles"),
         otros_anios=otros_anios, comparar_anio=comparar_anio,
         meses_comparacion=meses_comparacion, resumen_comparacion=resumen_comparacion,
+        pct_anio_transcurrido=pct_anio_transcurrido, mes_actual_real_nombre=mes_actual_real_nombre,
     )
 
 

@@ -77,10 +77,17 @@
     <div class="value">${{ "{:,.0f}".format(total_real) }}</div>
     {% if total_presupuesto %}
       <span class="badge-cmp {{ 'up' if cumplimiento >= 100 else 'down' }}">
-        {{ cumplimiento }}% del presupuesto (${{ "{:,.0f}".format(total_presupuesto) }})
+        {{ cumplimiento }}% del presupuesto anual (${{ "{:,.0f}".format(total_presupuesto) }})
       </span>
     {% else %}
       <span class="badge-cmp">Sin presupuesto cargado para {{ anio_sel }}</span>
+    {% endif %}
+    {% if pct_anio_transcurrido %}
+      <div>
+        <span class="badge-cmp" style="margin-top:8px;">
+          📅 Vamos en {{ mes_actual_real_nombre }} ({{ pct_anio_transcurrido }}% del año transcurrido)
+        </span>
+      </div>
     {% endif %}
   </div>
 
@@ -98,9 +105,9 @@
         </thead>
         <tbody>
           {% for m in meses_anio %}
-          <tr>
-            <td>{{ m.mes_nombre }}</td>
-            <td class="num">${{ "{:,.0f}".format(m.monto) }}</td>
+          <tr{{ ' style="opacity:0.55;"' | safe if not m.tiene_venta_real else '' }}>
+            <td>{{ m.mes_nombre }}{% if not m.tiene_venta_real %} <span style="color:var(--muted);">(aún no cargado)</span>{% endif %}</td>
+            <td class="num">{{ "${:,.0f}".format(m.monto) if m.tiene_venta_real else "—" }}</td>
             <td class="num">{{ "${:,.0f}".format(m.presupuesto) if m.presupuesto else "—" }}</td>
             <td class="num">{{ "%.0f"|format(m.cumplimiento_pct) + "%" if m.cumplimiento_pct else "—" }}</td>
           </tr>
