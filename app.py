@@ -94,15 +94,17 @@ def map_columns(columns):
 ALL_ALIASES = [a for group in {**COLUMN_ALIASES, **OPTIONAL_ALIASES}.values() for a in group]
 
 
-def find_header_row(file, max_scan_rows=15):
-    """Muchos exports de ERP traen filas de título (empresa, fecha del reporte)
-    antes de la fila real de encabezados. Buscamos la fila con más coincidencias
-    con nuestros alias conocidos (fecha, cliente, producto, etc.)."""
+def find_header_row(file, max_scan_rows=15, alias_list=None):
+    """Muchos exports (ventas o presupuesto) traen filas de título (empresa,
+    nombre del reporte, "Presupuesto 2026", etc.) antes de la fila real de
+    encabezados. Buscamos la fila con más coincidencias con los alias dados
+    (por defecto los de ventas; para presupuesto se pasa otra lista)."""
+    aliases = alias_list if alias_list is not None else ALL_ALIASES
     raw = pd.read_excel(file, header=None, nrows=max_scan_rows)
     best_row, best_score = 0, 0
     for i in range(len(raw)):
         celdas = [normalize(v) for v in raw.iloc[i].tolist() if pd.notna(v)]
-        score = sum(1 for c in celdas if any(alias == c or (len(alias) > 3 and alias in c) for alias in ALL_ALIASES))
+        score = sum(1 for c in celdas if any(alias == c or (len(alias) > 3 and alias in c) for alias in aliases))
         if score > best_score:
             best_score, best_row = score, i
     return best_row if best_score >= 2 else 0
@@ -612,8 +614,10 @@ def static_v(filename):
 app.jinja_env.globals["static_v"] = static_v
 
 
-def parse_anio_mes(mes_raw, anio_raw=None):
-    """Acepta: fecha de Excel, 'Enero'+Año aparte, '2025-01', '01/2025', etc."""
+def parse_anio_mes(mes_raw, anio_raw=None, anio_defecto=None):
+    """Acepta: fecha de Excel, 'Enero'+Año aparte, '2025-01', '01/2025', o solo
+    'Enero' usando anio_defecto (el año sacado de un titulo tipo "Presupuesto 2026"
+    cuando el archivo no trae columna Año por fila)."""
     try:
         if not pd.isna(mes_raw):
             d = pd.to_datetime(mes_raw)
@@ -621,11 +625,14 @@ def parse_anio_mes(mes_raw, anio_raw=None):
     except Exception:
         pass
     s = normalize(mes_raw)
-    if s in MESES_ES and anio_raw is not None and pd.notna(anio_raw):
-        try:
-            return f"{int(float(anio_raw)):04d}-{MESES_ES[s]:02d}"
-        except (ValueError, TypeError):
-            return None
+    if s in MESES_ES:
+        anio_usar = anio_raw if (anio_raw is not None and pd.notna(anio_raw)) else anio_defecto
+        if anio_usar is not None:
+            try:
+                return f"{int(float(anio_usar)):04d}-{MESES_ES[s]:02d}"
+            except (ValueError, TypeError):
+                return None
+        return None
     m = re.match(r"(\d{4})\D+(\d{1,2})", str(mes_raw))
     if m:
         return f"{int(m.group(1)):04d}-{int(m.group(2)):02d}"
@@ -646,6 +653,13 @@ def guardar_presupuesto_mensual(usuario, anio_mes, monto):
     conn.close()
 
 
+PRESUPUESTO_ALIASES = [
+    "mes", "periodo", "aniomes", "fecha",
+    "presupuesto", "monto", "meta", "objetivo", "valor",
+    "anio", "ano",
+]
+
+
 @app.route("/presupuesto/upload", methods=["POST"])
 @login_required
 def presupuesto_upload():
@@ -654,7 +668,22 @@ def presupuesto_upload():
         flash("No seleccionaste ningún archivo de presupuesto.", "error")
         return redirect(url_for("index"))
     try:
-        header_row = find_header_row(file)
+        header_row = find_header_row(file, alias_list=PRESUPUESTO_ALIASES)
+
+        # Si no hay columna "Año" por fila, el año suele venir escrito una sola
+        # vez en un titulo arriba de la tabla (ej. "Presupuesto 2026"). Lo
+        # buscamos en esas filas de titulo como respaldo.
+        anio_defecto = None
+        if header_row > 0:
+            file.seek(0)
+            titulo_raw = pd.read_excel(file, header=None, nrows=header_row)
+            for valor in titulo_raw.values.flatten():
+                if pd.notna(valor):
+                    m = re.search(r"\b(20\d{2})\b", str(valor))
+                    if m:
+                        anio_defecto = m.group(1)
+                        break
+
         file.seek(0)
         df = pd.read_excel(file, header=header_row)
     except Exception as e:
@@ -667,16 +696,22 @@ def presupuesto_upload():
     col_anio = next((cols_norm[a] for a in ["anio", "ano"] if a in cols_norm), None)
 
     if not col_monto or not col_mes:
+        detectadas = ", ".join(str(c) for c in df.columns)
         flash(
-            "Tu Excel de presupuesto debe tener una columna de Mes (ej. '2025-01' o 'Enero' + Año) "
-            "y una columna de Presupuesto/Monto en dólares.",
+            "Tu Excel de presupuesto debe tener una columna de Mes (ej. '2025-01', 'Enero' + columna Año, "
+            "o solo 'Enero' con el año escrito arriba como título, ej. 'Presupuesto 2026') "
+            "y una columna de Presupuesto/Monto en dólares. Columnas detectadas: " + detectadas,
             "error",
         )
         return redirect(url_for("index"))
 
     guardados = 0
     for _, row in df.iterrows():
-        anio_mes = parse_anio_mes(row[col_mes], row[col_anio] if col_anio else None)
+        anio_mes = parse_anio_mes(
+            row[col_mes],
+            row[col_anio] if col_anio else None,
+            anio_defecto=anio_defecto,
+        )
         monto = pd.to_numeric(row[col_monto], errors="coerce")
         if anio_mes and pd.notna(monto) and monto > 0:
             guardar_presupuesto_mensual(current_user.username, anio_mes, float(monto))
