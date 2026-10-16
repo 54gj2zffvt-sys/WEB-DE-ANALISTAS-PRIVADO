@@ -183,7 +183,7 @@
     </div>
 
     <div class="card">
-      <h2>Ventas mes a mes</h2>
+      <h2>Ventas mes a mes — {{ data.anio_actual }}</h2>
       <canvas id="chartMensual"></canvas>
       <table>
         <tr>
@@ -209,7 +209,7 @@
     </div>
 
     <div class="card">
-      <h2>Detalle mes a mes explicado</h2>
+      <h2>Detalle mes a mes explicado — {{ data.anio_actual }}</h2>
       <ul class="insights">
         {% for n in data.narrativa_mensual %}
         <li>

@@ -406,6 +406,47 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
     }
 
 
+def build_resumen_mensual_global(bodega_sel=None, vendedor_filter=None, username_presupuesto=None):
+    """Resumen mes a mes de TODOS los años cargados (sin acotar a uno solo).
+
+    build_dashboard_data() limita "Ventas mes a mes" al año seleccionado para
+    que el dashboard principal no mezcle años en su grafico/tabla. Esta
+    funcion es justo lo contrario: alimenta la pagina aparte "Ventas vs
+    presupuesto", pensada para poder elegir y comparar años entre si.
+    """
+    conn = get_conn()
+    df_all = pd.read_sql_query("SELECT * FROM ventas", conn)
+    conn.close()
+    if df_all.empty:
+        return None
+
+    vendedores_disponibles = sorted(v for v in df_all["vendedor"].unique() if v)
+    if vendedor_filter:
+        df_all = df_all[df_all["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
+        if df_all.empty:
+            return None
+
+    bodegas_disponibles = sorted(b for b in df_all["bodega"].unique() if b)
+    df = df_all[df_all["bodega"] == bodega_sel] if bodega_sel else df_all
+    if df.empty:
+        return None
+
+    presupuestos_mes = get_presupuestos_mensuales(username_presupuesto) if username_presupuesto else {}
+    resumen = df.groupby("anio_mes")["monto"].sum().reset_index().sort_values("anio_mes")
+    resumen["mes_nombre"] = resumen["anio_mes"].apply(nombre_mes)
+    resumen["presupuesto"] = resumen["anio_mes"].map(presupuestos_mes)
+    resumen["cumplimiento_pct"] = (resumen["monto"] / resumen["presupuesto"] * 100).round(1)
+    resumen["presupuesto"] = resumen["presupuesto"].astype(object).where(resumen["presupuesto"].notna(), None)
+    resumen["cumplimiento_pct"] = resumen["cumplimiento_pct"].astype(object).where(resumen["cumplimiento_pct"].notna(), None)
+
+    return {
+        "resumen_mensual": resumen.round(2).to_dict("records"),
+        "anios_disponibles": sorted({m[:4] for m in resumen["anio_mes"]}),
+        "bodegas_disponibles": bodegas_disponibles,
+        "vendedores_disponibles": vendedores_disponibles,
+    }
+
+
 @app.route("/ventas-vs-presupuesto")
 @login_required
 def ventas_vs_presupuesto():
@@ -414,11 +455,12 @@ def ventas_vs_presupuesto():
         vendedor_filter = request.args.get("vendedor") or None
     else:
         vendedor_filter = current_user.username
-    data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username, None)
+    data = build_resumen_mensual_global(bodega_sel, vendedor_filter, current_user.username)
     if not data:
         return render_template(
             "ventas_vs_presupuesto.html", meses_anio=None, anio_sel=None, anios_disponibles=[],
             bodega_sel=bodega_sel, vendedor_sel=vendedor_filter, bodegas_disponibles=[], vendedores_disponibles=[],
+            otros_anios=[], comparar_anio=None, meses_comparacion=None, resumen_comparacion=None,
         )
 
     anios_disponibles = data["anios_disponibles"]
@@ -426,11 +468,48 @@ def ventas_vs_presupuesto():
     if anio_sel not in anios_disponibles:
         anio_sel = anios_disponibles[-1]
 
+    resumen_por_anio_mes = {m["anio_mes"]: m for m in data["resumen_mensual"]}
     meses_anio = [m for m in data["resumen_mensual"] if m["anio_mes"].startswith(anio_sel)]
     total_real = round(sum(m["monto"] for m in meses_anio), 2)
     total_presupuesto = sum(m["presupuesto"] for m in meses_anio if m.get("presupuesto"))
     total_presupuesto = round(total_presupuesto, 2) if total_presupuesto else None
     cumplimiento = round(total_real / total_presupuesto * 100, 1) if total_presupuesto else None
+
+    # Comparador de años: independiente del presupuesto. Si el año elegido
+    # esta incompleto (ej. solo hay datos hasta septiembre), compara contra
+    # ESOS MISMOS meses del año elegido para comparar, no contra su año
+    # completo.
+    otros_anios = [a for a in anios_disponibles if a != anio_sel]
+    comparar_anio = request.args.get("comparar") or None
+    if comparar_anio not in otros_anios:
+        comparar_anio = None
+
+    meses_comparacion = None
+    resumen_comparacion = None
+    if comparar_anio:
+        meses_nums = sorted(m["anio_mes"][5:] for m in meses_anio)
+        meses_comparacion = []
+        total_comparacion = 0.0
+        for mnum in meses_nums:
+            actual = resumen_por_anio_mes.get(f"{anio_sel}-{mnum}")
+            comp = resumen_por_anio_mes.get(f"{comparar_anio}-{mnum}")
+            monto_actual = actual["monto"] if actual else 0.0
+            monto_comp = comp["monto"] if comp else None
+            variacion = round((monto_actual - monto_comp) / monto_comp * 100, 1) if monto_comp else None
+            if monto_comp:
+                total_comparacion += monto_comp
+            meses_comparacion.append({
+                "mes_nombre": nombre_mes(f"{anio_sel}-{mnum}"),
+                "monto_actual": round(monto_actual, 2),
+                "monto_comparacion": round(monto_comp, 2) if monto_comp else None,
+                "variacion": variacion,
+            })
+        resumen_comparacion = {
+            "total_comparacion": round(total_comparacion, 2) if total_comparacion else None,
+            "variacion_total": (
+                round((total_real - total_comparacion) / total_comparacion * 100, 1) if total_comparacion else None
+            ),
+        }
 
     return render_template(
         "ventas_vs_presupuesto.html",
@@ -438,6 +517,8 @@ def ventas_vs_presupuesto():
         total_real=total_real, total_presupuesto=total_presupuesto, cumplimiento=cumplimiento,
         bodega_sel=bodega_sel, vendedor_sel=vendedor_filter,
         bodegas_disponibles=data.get("bodegas_disponibles"), vendedores_disponibles=data.get("vendedores_disponibles"),
+        otros_anios=otros_anios, comparar_anio=comparar_anio,
+        meses_comparacion=meses_comparacion, resumen_comparacion=resumen_comparacion,
     )
 
 
@@ -961,10 +1042,16 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     if es_anual:
         anio_anterior = str(int(anio_sel) - 1)
         df_actual = df[df["anio_mes"].str.startswith(anio_sel)]
-        df_anterior = df[df["anio_mes"].str.startswith(anio_anterior)]
+        # Si el año elegido esta incompleto (ej. solo hay datos hasta septiembre),
+        # el año anterior se acota a esos mismos meses -- para no comparar un año
+        # incompleto contra uno completo.
+        meses_cargados_anio = set(df_actual["anio_mes"].str[5:7])
+        df_anterior = df[
+            df["anio_mes"].str.startswith(anio_anterior) & df["anio_mes"].str[5:7].isin(meses_cargados_anio)
+        ]
         df_historico = df[~df["anio_mes"].str.startswith(anio_sel)]
         periodo_actual_label = f"Año {anio_sel}"
-        comparativo_label = "año anterior"
+        comparativo_label = "mismo período del año anterior"
     else:
         df_actual = df[df["anio_mes"] == mes_actual]
         df_anterior = df[df["anio_mes"] == mes_anterior] if mes_anterior else pd.DataFrame(columns=df.columns)
@@ -1015,9 +1102,16 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         for c, v in valor_hist_cliente.items()
     ][:15]
 
+    # "Ventas mes a mes" y su narrativa se limitan al año seleccionado (anio_actual):
+    # cada año se analiza por separado, sin mezclar sus meses con los de otro año
+    # en el mismo grafico/tabla. Para comparar años entre si existe la pagina
+    # aparte "Ventas vs presupuesto".
+    df_anio_sel = df[df["anio_mes"].str.startswith(anio_actual)]
+    meses_ordenados_anio_sel = [m for m in meses_ordenados if m.startswith(anio_actual)]
+
     transacciones_col = ("numfact", "nunique") if hay_numfact else ("fecha", "count")
     resumen_mensual = (
-        df.groupby("anio_mes")
+        df_anio_sel.groupby("anio_mes")
         .agg(
             monto=("monto", "sum"),
             litros=("cantidad_litros", "sum"),
@@ -1029,7 +1123,7 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         .sort_values("anio_mes")
     )
 
-    narrativa_mensual = build_narrativa_mensual(df, meses_ordenados, hay_litros, hay_numfact)
+    narrativa_mensual = build_narrativa_mensual(df_anio_sel, meses_ordenados_anio_sel, hay_litros, hay_numfact)
 
     df = df.copy()
     df["anio"] = df["anio_mes"].str[:4]
@@ -1039,7 +1133,9 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     trimestres_ordenados = sorted(df["trimestre"].unique())
     anios_ordenados = sorted(df["anio"].unique())
     resumen_trimestral = build_periodos(df, "trimestre", trimestres_ordenados, "trimestre", hay_litros, hay_numfact)
-    resumen_anual = build_periodos(df, "anio", anios_ordenados, "año", hay_litros, hay_numfact)
+    resumen_anual = build_periodos(
+        df, "anio", anios_ordenados, "año", hay_litros, hay_numfact, comparar_meses_comunes=True
+    )
     for entry in resumen_trimestral:
         anio_t, numero_t, meses_texto_t = meses_de_trimestre(entry["periodo"])
         entry["anio"] = anio_t
@@ -1262,8 +1358,15 @@ def summarize_period(d, hay_litros, hay_numfact):
     }
 
 
-def build_periodos(df, key_col, keys_ordenadas, label_singular, hay_litros, hay_numfact):
-    """Arma un resumen narrado por periodo (trimestre o año), mas reciente primero."""
+def build_periodos(df, key_col, keys_ordenadas, label_singular, hay_litros, hay_numfact, comparar_meses_comunes=False):
+    """Arma un resumen narrado por periodo (trimestre o año), mas reciente primero.
+
+    comparar_meses_comunes=True (se usa para "año"): si el periodo mas reciente
+    esta incompleto (p.ej. 2026 solo tiene datos hasta septiembre), el % vs el
+    periodo anterior se calcula usando SOLO esos mismos meses del periodo
+    anterior (enero-septiembre 2025), no su año completo -- para no comparar
+    un año incompleto contra uno completo.
+    """
     etiqueta_transacciones = "facturas" if hay_numfact else "ventas"
     out = []
     for i, key in enumerate(keys_ordenadas):
@@ -1272,13 +1375,22 @@ def build_periodos(df, key_col, keys_ordenadas, label_singular, hay_litros, hay_
 
         crecimiento = None
         if i > 0:
-            prev_total = df[df[key_col] == keys_ordenadas[i - 1]]["monto"].sum()
+            prev_key = keys_ordenadas[i - 1]
+            if comparar_meses_comunes:
+                meses_del_actual = set(d["anio_mes"].str[5:7])
+                prev_df = df[df[key_col] == prev_key]
+                prev_total = prev_df[prev_df["anio_mes"].str[5:7].isin(meses_del_actual)]["monto"].sum()
+            else:
+                prev_total = df[df[key_col] == prev_key]["monto"].sum()
             if prev_total:
                 crecimiento = (s["total"] - prev_total) / prev_total * 100
 
         texto = f"${s['total']:,.0f} en ventas"
         if crecimiento is not None:
-            texto += f", {'un alza' if crecimiento >= 0 else 'una baja'} de {abs(crecimiento):.1f}% vs el {label_singular} anterior"
+            comparativo_txt = (
+                f"los mismos meses del {label_singular} anterior" if comparar_meses_comunes else f"el {label_singular} anterior"
+            )
+            texto += f", {'un alza' if crecimiento >= 0 else 'una baja'} de {abs(crecimiento):.1f}% vs {comparativo_txt}"
         texto += f". {s['n_clientes']} clientes y {s['n_transacciones']} {etiqueta_transacciones} en {s['n_productos']} productos distintos."
         if s["top_producto"]:
             texto += f" Producto líder: {s['top_producto']}."

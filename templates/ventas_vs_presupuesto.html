@@ -42,6 +42,15 @@
         <option value="{{ a }}" {{ 'selected' if a == anio_sel else '' }}>{{ a }}</option>
         {% endfor %}
       </select>
+      {% if otros_anios %}
+      <label>Comparar con</label>
+      <select name="comparar" onchange="this.form.submit()">
+        <option value="">Sin comparar</option>
+        {% for a in otros_anios|reverse %}
+        <option value="{{ a }}" {{ 'selected' if a == comparar_anio else '' }}>Año {{ a }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
       {% if current_user.rol == 'admin' and vendedores_disponibles|length > 1 %}
       <label>Vendedor</label>
       <select name="vendedor" onchange="this.form.submit()">
@@ -100,6 +109,46 @@
       </table>
     </div>
   </div>
+
+  {% if comparar_anio and meses_comparacion %}
+  <div class="section-divider">🔁 Comparación de años</div>
+  <div class="kpi-hero">
+    <div class="label">{{ anio_sel }} vs {{ comparar_anio }} (mismos meses: {{ meses_comparacion|length }})</div>
+    <div class="value">${{ "{:,.0f}".format(total_real) }}</div>
+    {% if resumen_comparacion.total_comparacion %}
+      <span class="badge-cmp {{ 'up' if resumen_comparacion.variacion_total >= 0 else 'down' }}">
+        {{ "%+.1f"|format(resumen_comparacion.variacion_total) }}% vs ${{ "{:,.0f}".format(resumen_comparacion.total_comparacion) }} de {{ comparar_anio }}
+      </span>
+    {% else %}
+      <span class="badge-cmp">{{ comparar_anio }} no tiene ventas en esos mismos meses</span>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>Mes a mes — {{ anio_sel }} vs {{ comparar_anio }}</h2>
+    <div class="admin-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Mes</th>
+            <th class="num">{{ anio_sel }}</th>
+            <th class="num">{{ comparar_anio }}</th>
+            <th class="num">Variación</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in meses_comparacion %}
+          <tr>
+            <td>{{ m.mes_nombre.split(' ')[0] }}</td>
+            <td class="num">${{ "{:,.0f}".format(m.monto_actual) }}</td>
+            <td class="num">{{ "${:,.0f}".format(m.monto_comparacion) if m.monto_comparacion else "—" }}</td>
+            <td class="num">{% if m.variacion is not none %}{{ "%+.1f"|format(m.variacion) }}%{% else %}—{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
 
   {% endif %}
 </main>
