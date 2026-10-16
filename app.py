@@ -660,6 +660,74 @@ PRESUPUESTO_ALIASES = [
 ]
 
 
+def _buscar_anio_en_filas(file, n_filas):
+    """Busca un numero de 4 digitos tipo año (20xx) en las primeras n_filas,
+    normalmente un titulo como 'Presupuesto de Ventas 2025'."""
+    if n_filas <= 0:
+        return None
+    file.seek(0)
+    titulo_raw = pd.read_excel(file, header=None, nrows=n_filas)
+    for valor in titulo_raw.values.flatten():
+        if pd.notna(valor):
+            m = re.search(r"\b(20\d{2})\b", str(valor))
+            if m:
+                return m.group(1)
+    return None
+
+
+def leer_presupuesto_excel(file):
+    """Lee un Excel de presupuesto de forma flexible, de dos maneras:
+    1) Con encabezados explicitos (columnas Mes / Presupuesto / Año).
+    2) Sin ningun encabezado -- muchos vienen asi: un titulo arriba
+       ("Presupuesto de Ventas 2025") y despues filas sueltas "Enero  235000",
+       "Febrero  245000", etc, a veces con una fila de TOTAL al final.
+       Ahi se escanea cada fila buscando un nombre de mes en la primera
+       celda y el primer numero positivo del resto de la fila como monto,
+       usando el año encontrado en el titulo para las 12 filas."""
+    header_row = find_header_row(file, alias_list=PRESUPUESTO_ALIASES)
+    file.seek(0)
+    df = pd.read_excel(file, header=header_row)
+
+    cols_norm = {normalize(c): c for c in df.columns}
+    col_monto = next((cols_norm[a] for a in ["presupuesto", "monto", "meta", "objetivo", "valor"] if a in cols_norm), None)
+    col_mes = next((cols_norm[a] for a in ["mes", "periodo", "aniomes", "fecha"] if a in cols_norm), None)
+    col_anio = next((cols_norm[a] for a in ["anio", "ano"] if a in cols_norm), None)
+
+    resultados = {}
+    if col_mes and col_monto:
+        anio_defecto = _buscar_anio_en_filas(file, header_row)
+        for _, row in df.iterrows():
+            anio_mes = parse_anio_mes(row[col_mes], row[col_anio] if col_anio else None, anio_defecto)
+            monto = pd.to_numeric(row[col_monto], errors="coerce")
+            if anio_mes and pd.notna(monto) and monto > 0:
+                resultados[anio_mes] = float(monto)
+
+    if resultados:
+        return resultados
+
+    # Sin encabezados reconocibles: escanear fila por fila buscando nombres de mes.
+    file.seek(0)
+    raw = pd.read_excel(file, header=None)
+    anio_defecto = _buscar_anio_en_filas(file, len(raw)) or None
+    for i in range(len(raw)):
+        fila = raw.iloc[i].tolist()
+        if not fila or pd.isna(fila[0]):
+            continue
+        anio_mes = parse_anio_mes(fila[0], None, anio_defecto)
+        if not anio_mes:
+            continue
+        monto = None
+        for celda in fila[1:]:
+            num = pd.to_numeric(celda, errors="coerce")
+            if pd.notna(num) and num > 0:
+                monto = float(num)
+                break
+        if monto:
+            resultados[anio_mes] = monto
+
+    return resultados
+
+
 @app.route("/presupuesto/upload", methods=["POST"])
 @login_required
 def presupuesto_upload():
@@ -667,60 +735,25 @@ def presupuesto_upload():
     if not file or file.filename == "":
         flash("No seleccionaste ningún archivo de presupuesto.", "error")
         return redirect(url_for("index"))
+
     try:
-        header_row = find_header_row(file, alias_list=PRESUPUESTO_ALIASES)
-
-        # Si no hay columna "Año" por fila, el año suele venir escrito una sola
-        # vez en un titulo arriba de la tabla (ej. "Presupuesto 2026"). Lo
-        # buscamos en esas filas de titulo como respaldo.
-        anio_defecto = None
-        if header_row > 0:
-            file.seek(0)
-            titulo_raw = pd.read_excel(file, header=None, nrows=header_row)
-            for valor in titulo_raw.values.flatten():
-                if pd.notna(valor):
-                    m = re.search(r"\b(20\d{2})\b", str(valor))
-                    if m:
-                        anio_defecto = m.group(1)
-                        break
-
-        file.seek(0)
-        df = pd.read_excel(file, header=header_row)
+        resultados = leer_presupuesto_excel(file)
     except Exception as e:
         flash(f"No pude leer el Excel de presupuesto: {e}", "error")
         return redirect(url_for("index"))
 
-    cols_norm = {normalize(c): c for c in df.columns}
-    col_monto = next((cols_norm[a] for a in ["presupuesto", "monto", "meta", "objetivo", "valor"] if a in cols_norm), None)
-    col_mes = next((cols_norm[a] for a in ["mes", "periodo", "aniomes", "fecha"] if a in cols_norm), None)
-    col_anio = next((cols_norm[a] for a in ["anio", "ano"] if a in cols_norm), None)
-
-    if not col_monto or not col_mes:
-        detectadas = ", ".join(str(c) for c in df.columns)
+    if not resultados:
         flash(
-            "Tu Excel de presupuesto debe tener una columna de Mes (ej. '2025-01', 'Enero' + columna Año, "
-            "o solo 'Enero' con el año escrito arriba como título, ej. 'Presupuesto 2026') "
-            "y una columna de Presupuesto/Monto en dólares. Columnas detectadas: " + detectadas,
+            "No pude identificar meses y montos válidos en ese archivo. Revisa que tenga el nombre del mes "
+            "(Enero, Febrero...) con su monto en la misma fila, y el año en algún título o columna.",
             "error",
         )
         return redirect(url_for("index"))
 
-    guardados = 0
-    for _, row in df.iterrows():
-        anio_mes = parse_anio_mes(
-            row[col_mes],
-            row[col_anio] if col_anio else None,
-            anio_defecto=anio_defecto,
-        )
-        monto = pd.to_numeric(row[col_monto], errors="coerce")
-        if anio_mes and pd.notna(monto) and monto > 0:
-            guardar_presupuesto_mensual(current_user.username, anio_mes, float(monto))
-            guardados += 1
+    for anio_mes, monto in resultados.items():
+        guardar_presupuesto_mensual(current_user.username, anio_mes, monto)
 
-    if guardados:
-        flash(f"Presupuesto cargado: {guardados} meses guardados como línea base.", "ok")
-    else:
-        flash("No pude identificar meses y montos válidos en ese archivo.", "error")
+    flash(f"Presupuesto cargado: {len(resultados)} meses guardados como línea base.", "ok")
     return redirect(url_for("index"))
 
 
