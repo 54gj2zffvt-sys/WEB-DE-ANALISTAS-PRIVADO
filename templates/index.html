@@ -129,17 +129,14 @@
         </form>
         <a href="{{ url_for('export_pdf', bodega=bodega_sel, mes=(('A' ~ data.anio_sel) if data.es_anual else data.mes_actual)) }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
       </div>
-      <div class="kpis">
-        <div class="kpi-shell"><div class="kpi-core">
-          <div class="label">{{ 'Ventas del año' if data.es_anual else 'Ventas del mes' }}</div>
-          <div class="value">${{ "{:,.0f}".format(data.total_mes) }}</div>
-        </div></div>
-        <div class="kpi-shell"><div class="kpi-core">
-          <div class="label">Vs. {{ data.comparativo_label }}</div>
-          <div class="value {{ 'up' if data.crecimiento and data.crecimiento >= 0 else 'down' if data.crecimiento is not none else '' }}">
-            {% if data.crecimiento is not none %}{{ "%+.1f"|format(data.crecimiento) }}%{% else %}—{% endif %}
-          </div>
-        </div></div>
+      <div class="kpi-hero">
+        <div class="label">{{ 'Ventas del año' if data.es_anual else 'Ventas del mes' }}</div>
+        <div class="value">${{ "{:,.0f}".format(data.total_mes) }}</div>
+        <span class="badge-cmp {{ 'up' if data.crecimiento and data.crecimiento >= 0 else 'down' if data.crecimiento is not none else '' }}">
+          {% if data.crecimiento is not none %}{{ "%+.1f"|format(data.crecimiento) }}% vs. {{ data.comparativo_label }}{% else %}Sin período anterior para comparar{% endif %}
+        </span>
+      </div>
+      <div class="kpis kpis-secondary">
         <div class="kpi-shell"><div class="kpi-core">
           <div class="label">Clientes activos</div>
           <div class="value">{{ data.n_clientes_mes }}</div>
@@ -222,8 +219,8 @@
 
     {% if data.resumen_trimestral|length > 1 %}
     <div class="section-divider">📊 Detalle por trimestre</div>
-    <div class="card">
-      <h2>Resumen por trimestre</h2>
+    <details class="card">
+      <summary>Resumen por trimestre</summary>
       <ul class="insights">
         {% for t in data.resumen_trimestral %}
         <li>
@@ -231,12 +228,12 @@
         </li>
         {% endfor %}
       </ul>
-    </div>
+    </details>
     {% endif %}
 
     <div class="section-divider">📈 Resumen anual</div>
-    <div class="card">
-      <h2>Conclusión anual</h2>
+    <details class="card">
+      <summary>Conclusión anual</summary>
       <ul class="insights">
         {% for a in data.resumen_anual %}
         <li>
@@ -250,7 +247,7 @@
         </li>
         {% endfor %}
       </ul>
-    </div>
+    </details>
 
     <div class="card">
       <h2>Top productos de {{ data.periodo_actual_label }}</h2>
@@ -269,8 +266,8 @@
     </div>
 
     {% if data.categorias_mes %}
-    <div class="card">
-      <h2>% Facturación por categoría</h2>
+    <details class="card">
+      <summary>% Facturación por categoría</summary>
       {% for titulo, filas in [(data.periodo_actual_label, data.categorias_mes), (data.trimestre_actual | trimestrenombre, data.categorias_trimestre), ("Año " ~ data.anio_actual, data.categorias_anio)] %}
       <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
       <table>
@@ -284,12 +281,12 @@
         {% endfor %}
       </table>
       {% endfor %}
-    </div>
+    </details>
     {% endif %}
 
     {% if data.bodegas_mes %}
-    <div class="card">
-      <h2>Resumen por bodega</h2>
+    <details class="card">
+      <summary>Resumen por bodega</summary>
       {% for titulo, filas in [(data.periodo_actual_label, data.bodegas_mes), (data.trimestre_actual | trimestrenombre, data.bodegas_trimestre), ("Año " ~ data.anio_actual, data.bodegas_anio)] %}
       <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
       <table>
@@ -303,7 +300,7 @@
         {% endfor %}
       </table>
       {% endfor %}
-    </div>
+    </details>
     {% endif %}
 
     <div class="card">
