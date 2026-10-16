@@ -34,9 +34,26 @@
     Seguimiento dedicado para: {% for p in data.productos_buscados %}<span class="badge">{{ p }}</span>{% endfor %}
   </div>
 
-  {% if data.bodegas_disponibles or (current_user.rol == 'admin' and data.vendedores_disponibles|length > 1) %}
+  {% if data.anios_disponibles or data.bodegas_disponibles or (current_user.rol == 'admin' and data.vendedores_disponibles|length > 1) %}
   <div class="card" style="padding:14px 18px;">
     <form method="get" action="{{ url_for('productos_destacados') }}" class="filter-row" style="flex-wrap:wrap;">
+      {% if data.anios_disponibles %}
+      <label>Año</label>
+      <select name="anio" onchange="this.form.submit()">
+        {% for a in data.anios_disponibles|reverse %}
+        <option value="{{ a }}" {{ 'selected' if a == data.anio_sel else '' }}>{{ a }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      {% if data.otros_anios %}
+      <label>Comparar con</label>
+      <select name="comparar" onchange="this.form.submit()">
+        <option value="">Sin comparar</option>
+        {% for a in data.otros_anios|reverse %}
+        <option value="{{ a }}" {{ 'selected' if a == data.comparar_anio else '' }}>Año {{ a }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
       {% if current_user.rol == 'admin' and data.vendedores_disponibles|length > 1 %}
       <label>Vendedor</label>
       <select name="vendedor" onchange="this.form.submit()">
@@ -73,7 +90,7 @@
     {% endif %}
 
     <div class="card">
-      <h2>Resumen general</h2>
+      <h2>Resumen general — {{ data.anio_sel }}</h2>
       <div class="kpis">
         <div class="kpi-shell"><div class="kpi-core">
           <div class="label">Ventas totales ($)</div>
@@ -84,25 +101,43 @@
           <div class="value">{{ "{:,.0f}".format(data.total_litros) }} L</div>
         </div></div>
       </div>
+      {% if data.comparar_anio %}
+      <p style="margin:12px 0 0;font-size:0.85rem;">
+        {% if data.total_comparacion %}
+          <span class="badge-cmp {{ 'up' if data.variacion_total >= 0 else 'down' }}">
+            {{ "%+.1f"|format(data.variacion_total) }}% vs ${{ "{:,.0f}".format(data.total_comparacion) }} de {{ data.comparar_anio }}
+          </span>
+        {% else %}
+          <span class="badge-cmp">{{ data.comparar_anio }} no tiene ventas de estos productos</span>
+        {% endif %}
+      </p>
+      {% endif %}
     </div>
 
     <div class="card">
-      <h2>Resumen por producto</h2>
+      <h2>Resumen por producto — {{ data.anio_sel }}{% if data.comparar_anio %} vs {{ data.comparar_anio }}{% endif %}</h2>
       <table>
-        <tr><th>Producto</th><th class="num">%</th><th class="num">Litros</th><th class="num">Monto</th></tr>
+        <tr>
+          <th>Producto</th><th class="num">%</th><th class="num">Litros</th><th class="num">Monto</th>
+          {% if data.comparar_anio %}<th class="num">{{ data.comparar_anio }}</th><th class="num">Variación</th>{% endif %}
+        </tr>
         {% for p in data.resumen_producto %}
         <tr>
           <td>{{ p.familia }}</td>
           <td class="num">{{ "%.1f"|format(p.pct) }}%</td>
           <td class="num">{{ "{:,.0f}".format(p.litros) }}</td>
           <td class="num">${{ "{:,.0f}".format(p.monto) }}</td>
+          {% if data.comparar_anio %}
+          <td class="num">{{ "${:,.0f}".format(p.monto_comparacion) if p.monto_comparacion else "—" }}</td>
+          <td class="num">{% if p.variacion is not none %}{{ "%+.1f"|format(p.variacion) }}%{% else %}—{% endif %}</td>
+          {% endif %}
         </tr>
         {% endfor %}
       </table>
     </div>
 
     <div class="card">
-      <h2>Ventas mensuales (estos productos)</h2>
+      <h2>Ventas mensuales (estos productos) — {{ data.anio_sel }}</h2>
       <canvas id="chartMensualProductos"></canvas>
       <table>
         <tr><th>Mes</th><th class="num">Monto</th><th class="num">Litros</th></tr>

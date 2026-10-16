@@ -321,30 +321,32 @@ def productos_destacados():
         vendedor_filter = request.args.get("vendedor") or None
     else:
         vendedor_filter = current_user.username
-    data = build_productos_destacados(bodega_sel, vendedor_filter)
+    anio_sel = request.args.get("anio") or None
+    comparar_anio = request.args.get("comparar") or None
+    data = build_productos_destacados(bodega_sel, vendedor_filter, anio_sel, comparar_anio)
     return render_template(
         "productos_destacados.html", data=data, bodega_sel=bodega_sel, vendedor_sel=vendedor_filter
     )
 
 
-def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
+def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=None, comparar_anio=None):
     conn = get_conn()
-    df = pd.read_sql_query("SELECT * FROM ventas", conn)
+    df_all = pd.read_sql_query("SELECT * FROM ventas", conn)
     conn.close()
-    if df.empty:
+    if df_all.empty:
         return None
 
-    vendedores_disponibles = sorted(v for v in df["vendedor"].unique() if v)
+    vendedores_disponibles = sorted(v for v in df_all["vendedor"].unique() if v)
 
     if vendedor_filter:
-        df = df[df["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
-        if df.empty:
+        df_all = df_all[df_all["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
+        if df_all.empty:
             return None
 
-    bodegas_disponibles = sorted(b for b in df["bodega"].unique() if b)
+    bodegas_disponibles = sorted(b for b in df_all["bodega"].unique() if b)
     if bodega_sel:
-        df = df[df["bodega"] == bodega_sel]
-    if df.empty:
+        df_all = df_all[df_all["bodega"] == bodega_sel]
+    if df_all.empty:
         return None
 
     def match_familia(producto):
@@ -354,18 +356,34 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
                 return kw
         return None
 
-    df = df.copy()
-    df["familia"] = df["producto"].apply(match_familia)
+    df_all = df_all.copy()
+    df_all["familia"] = df_all["producto"].apply(match_familia)
+
+    # Cada año se analiza por separado (no se acumulan cantidades entre años),
+    # igual que en el dashboard principal. Se puede elegir comparar con otro año.
+    anios_disponibles = sorted(df_all["anio_mes"].str[:4].unique())
+    if anio_sel not in anios_disponibles:
+        anio_sel = anios_disponibles[-1]
+    otros_anios = [a for a in anios_disponibles if a != anio_sel]
+    if comparar_anio not in otros_anios:
+        comparar_anio = None
+
+    df = df_all[df_all["anio_mes"].str.startswith(anio_sel)]
     dsel = df[df["familia"].notna()]
 
     buscados = [p.title() for p in PRODUCTOS_DESTACADOS]
+    base = {
+        "productos_buscados": buscados,
+        "bodegas_disponibles": bodegas_disponibles,
+        "vendedores_disponibles": vendedores_disponibles,
+        "anios_disponibles": anios_disponibles,
+        "anio_sel": anio_sel,
+        "otros_anios": otros_anios,
+        "comparar_anio": comparar_anio,
+    }
     if dsel.empty:
-        return {
-            "vacio": True,
-            "productos_buscados": buscados,
-            "bodegas_disponibles": bodegas_disponibles,
-            "vendedores_disponibles": vendedores_disponibles,
-        }
+        base["vacio"] = True
+        return base
 
     total = dsel["monto"].sum()
     resumen_producto = (
@@ -376,6 +394,35 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
     )
     resumen_producto["pct"] = (resumen_producto["monto"] / total * 100).round(1) if total else 0
     resumen_producto["familia"] = resumen_producto["familia"].str.title()
+
+    if comparar_anio:
+        # Si el año elegido esta incompleto (ej. solo hay datos hasta julio), el
+        # año a comparar se acota a esos mismos meses -- no contra su año completo.
+        meses_cargados = set(dsel["anio_mes"].str[5:7])
+        df_cmp = df_all[
+            df_all["anio_mes"].str.startswith(comparar_anio) & df_all["anio_mes"].str[5:7].isin(meses_cargados)
+        ]
+        dsel_cmp = df_cmp[df_cmp["familia"].notna()]
+        monto_cmp_map = dsel_cmp.groupby("familia")["monto"].sum().to_dict()
+        total_comparacion = dsel_cmp["monto"].sum()
+    else:
+        monto_cmp_map = {}
+        total_comparacion = 0
+
+    resumen_producto["monto_comparacion"] = resumen_producto["familia"].str.lower().map(monto_cmp_map)
+    resumen_producto["variacion"] = None
+    con_comparacion = resumen_producto["monto_comparacion"].notna() & (resumen_producto["monto_comparacion"] != 0)
+    resumen_producto.loc[con_comparacion, "variacion"] = (
+        (resumen_producto.loc[con_comparacion, "monto"] - resumen_producto.loc[con_comparacion, "monto_comparacion"])
+        / resumen_producto.loc[con_comparacion, "monto_comparacion"] * 100
+    ).round(1)
+    resumen_producto["monto_comparacion"] = resumen_producto["monto_comparacion"].astype(object).where(
+        resumen_producto["monto_comparacion"].notna(), None
+    )
+    resumen_producto["variacion"] = resumen_producto["variacion"].astype(object).where(
+        resumen_producto["variacion"].notna(), None
+    )
+    variacion_total = round((total - total_comparacion) / total_comparacion * 100, 1) if total_comparacion else None
 
     mensual = (
         dsel.groupby("anio_mes")
@@ -392,18 +439,18 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None):
     encontrados = set(resumen_producto["familia"].str.lower())
     no_encontrados = [p for p in buscados if p.lower() not in encontrados]
 
-    return {
+    base.update({
         "vacio": False,
-        "productos_buscados": buscados,
         "no_encontrados": no_encontrados,
         "resumen_producto": resumen_producto.round(2).to_dict("records"),
         "mensual": mensual.round(2).to_dict("records"),
         "top_clientes": top_clientes.round(2).to_dict("records"),
         "total_monto": round(total, 2),
         "total_litros": round(dsel["cantidad_litros"].sum(), 1),
-        "bodegas_disponibles": bodegas_disponibles,
-        "vendedores_disponibles": vendedores_disponibles,
-    }
+        "total_comparacion": round(total_comparacion, 2) if total_comparacion else None,
+        "variacion_total": variacion_total,
+    })
+    return base
 
 
 def build_resumen_mensual_global(bodega_sel=None, vendedor_filter=None, username_presupuesto=None):
