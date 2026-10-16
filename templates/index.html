@@ -119,7 +119,7 @@
           {% if bodega_sel %}<input type="hidden" name="bodega" value="{{ bodega_sel }}">{% endif %}
           {% if vendedor_sel and current_user.rol == 'admin' %}<input type="hidden" name="vendedor" value="{{ vendedor_sel }}">{% endif %}
         </form>
-        <a href="{{ url_for('export_pdf', bodega=bodega_sel, mes=(('A' ~ data.anio_sel) if data.es_anual else data.mes_actual)) }}" target="_blank" rel="noopener" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
+        <a href="{{ url_for('export_pdf', bodega=bodega_sel, vendedor=(vendedor_sel if current_user.rol == 'admin' else none), mes=(('A' ~ data.anio_sel) if data.es_anual else data.mes_actual)) }}" target="_blank" rel="noopener" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
       </div>
       {% set pres_hero = data.presupuesto_anio_actual if data.es_anual else data.presupuesto_mes_actual %}
       {% set cump_hero = data.cumplimiento_anio_actual if data.es_anual else data.cumplimiento_mes_actual %}

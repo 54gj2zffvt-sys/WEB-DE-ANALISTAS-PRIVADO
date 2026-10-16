@@ -296,7 +296,10 @@ def index():
 def export_pdf():
     bodega_sel = request.args.get("bodega") or None
     mes_sel = request.args.get("mes") or None
-    vendedor_filter = current_user.username if current_user.rol != "admin" else None
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
     data = build_dashboard_data(bodega_sel, vendedor_filter, current_user.username, mes_sel)
     if not data:
         flash("No hay datos para exportar todavía.", "error")
@@ -476,17 +479,20 @@ def upload():
         )
         return redirect(url_for("index"))
 
+    cantidad_raw = pd.to_numeric(df[mapping["cantidad"]], errors="coerce")
+    monto_raw = pd.to_numeric(df[mapping["monto"]], errors="coerce")
     work = pd.DataFrame(
         {
             "fecha": pd.to_datetime(df[mapping["fecha"]], errors="coerce"),
-            "cliente": df[mapping["cliente"]].astype(str).str.strip(),
-            "producto": df[mapping["producto"]].astype(str).str.strip(),
-            "cantidad": pd.to_numeric(df[mapping["cantidad"]], errors="coerce").fillna(0),
-            "monto": pd.to_numeric(df[mapping["monto"]], errors="coerce").fillna(0),
-            "bodega": df[mapping["bodega"]].astype(str).str.strip() if mapping.get("bodega") else "",
-            "categoria": df[mapping["categoria"]].astype(str).str.strip() if mapping.get("categoria") else "",
-            "vendedor": df[mapping["vendedor"]].astype(str).str.strip() if mapping.get("vendedor") else "",
-            "numfact": df[mapping["numfact"]].astype(str).str.strip() if mapping.get("numfact") else "",
+            "cliente": df[mapping["cliente"]].fillna("").astype(str).str.strip(),
+            "producto": df[mapping["producto"]].fillna("").astype(str).str.strip(),
+            "cantidad": cantidad_raw.fillna(0),
+            "monto": monto_raw.fillna(0),
+            "bodega": df[mapping["bodega"]].fillna("").astype(str).str.strip() if mapping.get("bodega") else "",
+            "categoria": df[mapping["categoria"]].fillna("").astype(str).str.strip() if mapping.get("categoria") else "",
+            "vendedor": df[mapping["vendedor"]].fillna("").astype(str).str.strip() if mapping.get("vendedor") else "",
+            "numfact": df[mapping["numfact"]].fillna("").astype(str).str.strip() if mapping.get("numfact") else "",
+            "_valor_invalido": cantidad_raw.isna() | monto_raw.isna(),
         }
     )
     if mapping.get("equivalencia"):
@@ -510,28 +516,41 @@ def upload():
     conn = get_conn()
 
     # Evitar duplicados: si una fila idéntica (misma fecha/cliente/producto/
-    # cantidad/monto/factura) ya existe, no se vuelve a contar. OJO: "vendedor"
-    # NO entra en la comparación a propósito -- cuando un empleado sube su Excel
-    # se le fuerza su propio usuario como vendedor, pero si luego el admin sube
-    # ESE MISMO archivo, usa el nombre tal cual viene en la columna "Vendedor"
-    # del Excel (texto distinto al usuario del empleado) y antes eso hacia que
-    # no se reconociera como la misma fila -> se duplicaba todo.
+    # cantidad/monto/factura) ya existe, no se vuelve a contar. El "vendedor"
+    # se compara de forma flexible (uno contenido en el otro, normalizado) en
+    # vez de exacta, porque cuando un empleado sube su Excel se le fuerza su
+    # propio usuario como vendedor, pero si luego el admin sube ESE MISMO
+    # archivo usa el nombre tal cual viene en la columna "Vendedor" del Excel
+    # (texto distinto al usuario del empleado). Si el vendedor nuevo no
+    # coincide ni se parece a ninguno de los ya guardados para esa misma
+    # fila, se asume que es una venta real de otro vendedor y no un duplicado.
     fecha_min, fecha_max = work["fecha"].min().strftime("%Y-%m-%d"), work["fecha"].max().strftime("%Y-%m-%d")
     existentes = conn.execute(
-        "SELECT fecha, cliente, producto, cantidad, monto, numfact FROM ventas "
+        "SELECT fecha, cliente, producto, cantidad, monto, numfact, vendedor FROM ventas "
         "WHERE fecha BETWEEN ? AND ?",
         (fecha_min, fecha_max),
     ).fetchall()
-    claves_existentes = {
-        (r["fecha"], r["cliente"], r["producto"], round(r["cantidad"], 2), round(r["monto"], 2), r["numfact"])
-        for r in existentes
-    }
-    work["_clave"] = list(zip(
-        work["fecha"].dt.strftime("%Y-%m-%d"), work["cliente"], work["producto"],
-        work["cantidad"].round(2), work["monto"].round(2), work["numfact"],
-    ))
+    vendedores_por_clave = {}
+    for r in existentes:
+        clave = (r["fecha"], r["cliente"], r["producto"], round(r["cantidad"], 2), round(r["monto"], 2), r["numfact"])
+        vendedores_por_clave.setdefault(clave, []).append(normalize(r["vendedor"]) if r["vendedor"] else "")
+
+    def es_duplicado(fila):
+        clave = (
+            fila["fecha"].strftime("%Y-%m-%d"), fila["cliente"], fila["producto"],
+            round(fila["cantidad"], 2), round(fila["monto"], 2), fila["numfact"],
+        )
+        vendedores_existentes = vendedores_por_clave.get(clave)
+        if vendedores_existentes is None:
+            return False
+        v_nuevo = normalize(fila["vendedor"]) if fila["vendedor"] else ""
+        for v_exist in vendedores_existentes:
+            if not v_nuevo or not v_exist or v_nuevo in v_exist or v_exist in v_nuevo:
+                return True
+        return False
+
     filas_antes = len(work)
-    work = work[~work["_clave"].isin(claves_existentes)].drop(columns="_clave")
+    work = work[~work.apply(es_duplicado, axis=1)]
     duplicados = filas_antes - len(work)
 
     if work.empty:
@@ -542,6 +561,9 @@ def upload():
             "error",
         )
         return redirect(url_for("index"))
+
+    filas_valor_invalido = int(work["_valor_invalido"].sum())
+    work = work.drop(columns="_valor_invalido")
 
     cur = conn.cursor()
     cur.execute(
@@ -578,6 +600,12 @@ def upload():
     if duplicados:
         msg += f" ({duplicados} filas ya existían y no se contaron de nuevo.)"
     flash(msg, "ok")
+    if filas_valor_invalido:
+        flash(
+            f"⚠️ {filas_valor_invalido} fila(s) tenían Cantidad o Monto no numérico (vacío o con texto) "
+            "y se cargaron como 0. Revísalas en el Excel original.",
+            "error",
+        )
     return redirect(url_for("index"))
 
 
@@ -597,9 +625,16 @@ def reset():
 @login_required
 def reset_mine():
     conn = get_conn()
-    conn.execute("DELETE FROM ventas WHERE vendedor = ?", (current_user.username,))
-    conn.execute("DELETE FROM lotes WHERE uploaded_by = ?", (current_user.username,))
-    conn.commit()
+    lote_ids = [
+        r["id"] for r in conn.execute(
+            "SELECT id FROM lotes WHERE uploaded_by = ?", (current_user.username,)
+        ).fetchall()
+    ]
+    if lote_ids:
+        placeholders = ",".join("?" * len(lote_ids))
+        conn.execute(f"DELETE FROM ventas WHERE lote_id IN ({placeholders})", lote_ids)
+        conn.execute("DELETE FROM lotes WHERE uploaded_by = ?", (current_user.username,))
+        conn.commit()
     conn.close()
     flash("Se borraron tus datos cargados.", "ok")
     return redirect(url_for("index"))
