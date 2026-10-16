@@ -119,7 +119,11 @@
       <table>
         <tr>
           <th>Producto</th><th class="num">%</th><th class="num">Litros</th><th class="num">Monto</th>
-          {% if data.comparar_anio %}<th class="num">{{ data.comparar_anio }}</th><th class="num">Variación</th>{% endif %}
+          {% if data.comparar_anio %}
+          <th class="num" style="color:var(--muted);">Litros {{ data.comparar_anio }}</th>
+          <th class="num" style="color:var(--muted);">Monto {{ data.comparar_anio }}</th>
+          <th class="num">Variación</th>
+          {% endif %}
         </tr>
         {% for p in data.resumen_producto %}
         <tr>
@@ -128,8 +132,13 @@
           <td class="num">{{ "{:,.0f}".format(p.litros) }}</td>
           <td class="num">${{ "{:,.0f}".format(p.monto) }}</td>
           {% if data.comparar_anio %}
-          <td class="num">{{ "${:,.0f}".format(p.monto_comparacion) if p.monto_comparacion else "—" }}</td>
-          <td class="num">{% if p.variacion is not none %}{{ "%+.1f"|format(p.variacion) }}%{% else %}—{% endif %}</td>
+          <td class="num" style="color:var(--muted);">{{ "{:,.0f}".format(p.litros_comparacion) if p.litros_comparacion is not none else "—" }}</td>
+          <td class="num" style="color:var(--muted);">{{ "${:,.0f}".format(p.monto_comparacion) if p.monto_comparacion is not none else "—" }}</td>
+          <td class="num">
+            {% if p.variacion is not none %}
+              <strong style="color: {{ 'var(--accent2)' if p.variacion >= 0 else 'var(--danger)' }};">{{ "%+.1f"|format(p.variacion) }}%</strong>
+            {% else %}—{% endif %}
+          </td>
           {% endif %}
         </tr>
         {% endfor %}

@@ -187,22 +187,25 @@
       <canvas id="chartMensual"></canvas>
       <table>
         <tr>
-          <th>Mes</th><th class="num">Monto</th><th class="num">Acumulado año</th>
+          <th>Mes</th><th class="num">Monto</th><th class="num">Acumulado año</th><th class="num">% Presupuesto</th>
           {% if data.hay_litros %}<th class="num">Litros</th>{% endif %}
           <th class="num">Clientes</th><th class="num">Productos</th>
           <th class="num">{{ 'Facturas' if data.hay_numfact else 'Líneas' }}</th>
-          <th class="num">% Presupuesto</th>
         </tr>
         {% for m in data.resumen_mensual %}
         <tr>
           <td>{{ m.mes_nombre }}</td>
           <td class="num">${{ "{:,.0f}".format(m.monto) }}</td>
           <td class="num">${{ "{:,.0f}".format(m.acumulado) }}</td>
+          <td class="num">
+            {% if m.cumplimiento_pct %}
+              <strong style="color: {{ 'var(--accent)' if m.cumplimiento_pct >= 100 else 'var(--danger)' }};">{{ "%.0f"|format(m.cumplimiento_pct) }}%</strong>
+            {% else %}—{% endif %}
+          </td>
           {% if data.hay_litros %}<td class="num">{{ "{:,.0f}".format(m.litros) }}</td>{% endif %}
           <td class="num">{{ m.clientes }}</td>
           <td class="num">{{ m.productos }}</td>
           <td class="num">{{ m.transacciones }}</td>
-          <td class="num">{% if m.cumplimiento_pct %}{{ "%.0f"|format(m.cumplimiento_pct) }}%{% else %}—{% endif %}</td>
         </tr>
         {% endfor %}
       </table>

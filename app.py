@@ -404,12 +404,18 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=N
         ]
         dsel_cmp = df_cmp[df_cmp["familia"].notna()]
         monto_cmp_map = dsel_cmp.groupby("familia")["monto"].sum().to_dict()
+        litros_cmp_map = dsel_cmp.groupby("familia")["cantidad_litros"].sum().to_dict()
         total_comparacion = dsel_cmp["monto"].sum()
     else:
         monto_cmp_map = {}
+        litros_cmp_map = {}
         total_comparacion = 0
 
     resumen_producto["monto_comparacion"] = resumen_producto["familia"].str.lower().map(monto_cmp_map)
+    resumen_producto["litros_comparacion"] = resumen_producto["familia"].str.lower().map(litros_cmp_map)
+    resumen_producto["litros_comparacion"] = resumen_producto["litros_comparacion"].astype(object).where(
+        resumen_producto["litros_comparacion"].notna(), None
+    )
     resumen_producto["variacion"] = None
     con_comparacion = resumen_producto["monto_comparacion"].notna() & (resumen_producto["monto_comparacion"] != 0)
     resumen_producto.loc[con_comparacion, "variacion"] = (
@@ -561,7 +567,9 @@ def ventas_vs_presupuesto():
     meses_comparacion = None
     resumen_comparacion = None
     if comparar_anio:
-        meses_nums = sorted(m["anio_mes"][5:] for m in meses_anio)
+        # Solo los meses que ya tienen venta real cargada (no los que solo
+        # tienen presupuesto pero el mes todavia no se ha cerrado/cargado).
+        meses_nums = sorted(m["anio_mes"][5:] for m in meses_anio if m.get("tiene_venta_real"))
         meses_comparacion = []
         total_comparacion = 0.0
         for mnum in meses_nums:
@@ -1205,7 +1213,9 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     df["mes_num"] = df["anio_mes"].str[5:7].astype(int)
     df["trimestre"] = df["anio"] + "-T" + (((df["mes_num"] - 1) // 3) + 1).astype(str)
 
-    trimestres_ordenados = sorted(df["trimestre"].unique())
+    # "Resumen por trimestre" se limita al año seleccionado -- no debe aparecer
+    # ningun trimestre de otro año, igual que "Ventas mes a mes".
+    trimestres_ordenados = sorted(t for t in df["trimestre"].unique() if t.startswith(anio_actual))
     anios_ordenados = sorted(df["anio"].unique())
     resumen_trimestral = build_periodos(df, "trimestre", trimestres_ordenados, "trimestre", hay_litros, hay_numfact)
     resumen_anual = build_periodos(
