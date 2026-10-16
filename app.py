@@ -553,9 +553,10 @@ def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None):
     grupos.sort(key=lambda x: (x["fecha"], x["numfact"]))
     for i, g in enumerate(grupos, start=1):
         g["ciclo"] = i
-        g["mes_nombre"] = f"{MESES_NOMBRE[g['fecha'].month - 1]} {g['fecha'].year}"
+        g["mes_nombre"] = MESES_NOMBRE[g["fecha"].month - 1]
         del g["fecha"]
     resultado["ciclos"] = grupos
+    resultado["max_productos"] = max(len(g["productos"]) for g in grupos)
     return resultado
 
 

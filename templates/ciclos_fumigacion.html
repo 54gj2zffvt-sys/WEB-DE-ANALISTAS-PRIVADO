@@ -70,16 +70,24 @@
     </div>
   {% else %}
     <div class="card">
-      <h2>Ciclos de {{ cliente_sel }}</h2>
-      <ul class="insights">
-        {% for c in data.ciclos %}
-        <li>
-          <strong>Ciclo {{ c.ciclo }}</strong> <span style="color:var(--muted);">— {{ c.mes_nombre }}</span>
-          <br>
-          {% for p in c.productos %}<span class="badge">{{ p }}</span>{% endfor %}
-        </li>
-        {% endfor %}
-      </ul>
+      <h2>Cliente: {{ cliente_sel }}</h2>
+      <div class="admin-table-wrap">
+        <table>
+          <tr>
+            <th>Ciclo</th><th>Fecha</th>
+            {% for i in range(data.max_productos) %}<th>Nomart</th>{% endfor %}
+          </tr>
+          {% for c in data.ciclos %}
+          <tr>
+            <td>{{ c.ciclo }}</td>
+            <td>{{ c.mes_nombre }}</td>
+            {% for i in range(data.max_productos) %}
+              <td>{{ c.productos[i] if i < c.productos|length else '' }}</td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
     </div>
   {% endif %}
 
