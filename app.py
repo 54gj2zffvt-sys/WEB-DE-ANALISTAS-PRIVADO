@@ -62,6 +62,7 @@ OPTIONAL_ALIASES = {
     "equivalencia": ["equivalencia", "factorequivalencia", "factor"],
     "vendedor": ["nombrevendedor", "vendedor", "asesor", "ejecutivo"],
     "numfact": ["numfact", "numfac", "numerofactura", "nrofactura", "numfactura", "factura", "nfactura"],
+    "finca": ["hacienda", "finca", "predio"],
 }
 
 
@@ -145,10 +146,11 @@ def init_db():
             categoria TEXT,
             cantidad_litros REAL,
             vendedor TEXT,
-            numfact TEXT
+            numfact TEXT,
+            finca TEXT
         )"""
     )
-    for col in ("bodega", "categoria", "cantidad_litros", "vendedor", "numfact"):
+    for col in ("bodega", "categoria", "cantidad_litros", "vendedor", "numfact", "finca"):
         try:
             conn.execute(f"ALTER TABLE ventas ADD COLUMN {col} TEXT")
         except sqlite3.OperationalError:
@@ -525,8 +527,8 @@ def ciclos_fumigacion():
         vendedor_filter = current_user.username
     cliente_sel = request.args.get("cliente") or None
     anio_sel = request.args.get("anio") or None
-    bodega_sel = request.args.get("bodega") or None
-    data = build_ciclos_fumigacion(vendedor_filter, cliente_sel, anio_sel, bodega_sel)
+    finca_sel = request.args.get("finca") or None
+    data = build_ciclos_fumigacion(vendedor_filter, cliente_sel, anio_sel, finca_sel)
     return render_template(
         "ciclos_fumigacion.html", data=data, vendedor_sel=vendedor_filter, cliente_sel=cliente_sel
     )
@@ -546,13 +548,13 @@ def limpiar_nombre_producto(nombre):
     return limpio or str(nombre).strip()
 
 
-def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None, anio_sel=None, bodega_sel=None):
+def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None, anio_sel=None, finca_sel=None):
     """Agrupa las compras de fungicidas de un cliente por factura (NumFact):
     cada factura con fungicidas es un "ciclo" de fumigacion, ordenados por
     fecha. Se necesita la columna NumFact y que Categoria/NomGrupo identifique
     el grupo de fungicidas para poder armar esta lista. Se ve un año a la vez
-    (sin acumular entre años) y, si el cliente tiene mas de una finca
-    (columna Bodega), se puede elegir cual ver."""
+    (sin acumular entre años) y, si el cliente tiene mas de una finca/hacienda
+    (columna Finca/Hacienda), se puede elegir cual ver."""
     conn = get_conn()
     df_all = pd.read_sql_query("SELECT * FROM ventas", conn)
     conn.close()
@@ -575,8 +577,8 @@ def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None, anio_sel=Non
         "sin_numfact": False,
         "anios_disponibles": [],
         "anio_sel": anio_sel,
-        "bodegas_disponibles": [],
-        "bodega_sel": bodega_sel,
+        "fincas_disponibles": [],
+        "finca_sel": finca_sel,
     }
     if not cliente_sel or cliente_sel not in clientes_disponibles:
         return resultado
@@ -592,14 +594,14 @@ def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None, anio_sel=Non
         resultado["sin_numfact"] = True
         return resultado
 
-    # Si el cliente tiene mas de una finca (bodega), se puede elegir cual ver;
+    # Si el cliente tiene mas de una finca/hacienda, se puede elegir cual ver;
     # si solo tiene una, no tiene sentido mostrar ese filtro.
-    bodegas_cliente = sorted(b for b in df_fungicidas["bodega"].unique() if b)
-    resultado["bodegas_disponibles"] = bodegas_cliente
-    if bodega_sel and bodega_sel in bodegas_cliente:
-        df_fungicidas = df_fungicidas[df_fungicidas["bodega"] == bodega_sel]
+    fincas_cliente = sorted(f for f in df_fungicidas["finca"].unique() if f)
+    resultado["fincas_disponibles"] = fincas_cliente
+    if finca_sel and finca_sel in fincas_cliente:
+        df_fungicidas = df_fungicidas[df_fungicidas["finca"] == finca_sel]
     else:
-        resultado["bodega_sel"] = None
+        resultado["finca_sel"] = None
 
     # Cada año se ve por separado, no se acumulan ciclos de distintos años.
     anios_cliente = sorted(df_fungicidas["anio_mes"].str[:4].unique())
@@ -1024,6 +1026,7 @@ def upload():
             "categoria": df[mapping["categoria"]].fillna("").astype(str).str.strip() if mapping.get("categoria") else "",
             "vendedor": df[mapping["vendedor"]].fillna("").astype(str).str.strip() if mapping.get("vendedor") else "",
             "numfact": df[mapping["numfact"]].fillna("").astype(str).str.strip() if mapping.get("numfact") else "",
+            "finca": df[mapping["finca"]].fillna("").astype(str).str.strip() if mapping.get("finca") else "",
             "_valor_invalido": cantidad_raw.isna() | monto_raw.isna(),
         }
     )
@@ -1117,12 +1120,13 @@ def upload():
             float(r.cantidad_litros),
             r.vendedor,
             r.numfact,
+            r.finca,
         )
         for r in work.itertuples(index=False)
     ]
     cur.executemany(
         "INSERT INTO ventas (lote_id, fecha, anio_mes, cliente, producto, cantidad, monto, bodega, categoria, "
-        "cantidad_litros, vendedor, numfact) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "cantidad_litros, vendedor, numfact, finca) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         rows,
     )
     conn.commit()

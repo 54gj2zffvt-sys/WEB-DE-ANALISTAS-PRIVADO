@@ -53,12 +53,12 @@
         {% endfor %}
       </select>
       {% endif %}
-      {% if data.bodegas_disponibles|length > 1 %}
+      {% if data.fincas_disponibles|length > 1 %}
       <label>Finca</label>
-      <select name="bodega" onchange="this.form.submit()">
+      <select name="finca" onchange="this.form.submit()">
         <option value="">Todas</option>
-        {% for b in data.bodegas_disponibles %}
-        <option value="{{ b }}" {{ 'selected' if b == data.bodega_sel else '' }}>{{ b }}</option>
+        {% for f in data.fincas_disponibles %}
+        <option value="{{ f }}" {{ 'selected' if f == data.finca_sel else '' }}>{{ f }}</option>
         {% endfor %}
       </select>
       {% endif %}
@@ -89,7 +89,7 @@
     </div>
   {% else %}
     <div class="card">
-      <h2>Cliente: {{ cliente_sel }} — {{ data.anio_sel }}{% if data.bodega_sel %} ({{ data.bodega_sel }}){% endif %}</h2>
+      <h2>Cliente: {{ cliente_sel }} — {{ data.anio_sel }}{% if data.finca_sel %} ({{ data.finca_sel }}){% endif %}</h2>
       <div class="admin-table-wrap">
         <table>
           <tr>
