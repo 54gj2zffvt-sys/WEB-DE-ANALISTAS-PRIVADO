@@ -524,17 +524,35 @@ def ciclos_fumigacion():
     else:
         vendedor_filter = current_user.username
     cliente_sel = request.args.get("cliente") or None
-    data = build_ciclos_fumigacion(vendedor_filter, cliente_sel)
+    anio_sel = request.args.get("anio") or None
+    bodega_sel = request.args.get("bodega") or None
+    data = build_ciclos_fumigacion(vendedor_filter, cliente_sel, anio_sel, bodega_sel)
     return render_template(
         "ciclos_fumigacion.html", data=data, vendedor_sel=vendedor_filter, cliente_sel=cliente_sel
     )
 
 
-def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None):
+TAMANO_PRODUCTO_RE = re.compile(
+    r"\s*\d+([.,]\d+)?\s*(litros?|lt\.?|l\.?|kilos?|kg\.?|gramos?|gr\.?|ml|cc)\.?\s*$",
+    re.IGNORECASE,
+)
+
+
+def limpiar_nombre_producto(nombre):
+    """Quita el tamaño/presentación al final del nombre (ej. "Agroxico 4 Litros"
+    -> "Agroxico") para que la misma marca en distintas presentaciones no
+    aparezca repetida como si fueran productos distintos."""
+    limpio = TAMANO_PRODUCTO_RE.sub("", str(nombre)).strip()
+    return limpio or str(nombre).strip()
+
+
+def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None, anio_sel=None, bodega_sel=None):
     """Agrupa las compras de fungicidas de un cliente por factura (NumFact):
     cada factura con fungicidas es un "ciclo" de fumigacion, ordenados por
     fecha. Se necesita la columna NumFact y que Categoria/NomGrupo identifique
-    el grupo de fungicidas para poder armar esta lista."""
+    el grupo de fungicidas para poder armar esta lista. Se ve un año a la vez
+    (sin acumular entre años) y, si el cliente tiene mas de una finca
+    (columna Bodega), se puede elegir cual ver."""
     conn = get_conn()
     df_all = pd.read_sql_query("SELECT * FROM ventas", conn)
     conn.close()
@@ -555,6 +573,10 @@ def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None):
         "ciclos": None,
         "sin_fungicidas": False,
         "sin_numfact": False,
+        "anios_disponibles": [],
+        "anio_sel": anio_sel,
+        "bodegas_disponibles": [],
+        "bodega_sel": bodega_sel,
     }
     if not cliente_sel or cliente_sel not in clientes_disponibles:
         return resultado
@@ -570,11 +592,36 @@ def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None):
         resultado["sin_numfact"] = True
         return resultado
 
+    # Si el cliente tiene mas de una finca (bodega), se puede elegir cual ver;
+    # si solo tiene una, no tiene sentido mostrar ese filtro.
+    bodegas_cliente = sorted(b for b in df_fungicidas["bodega"].unique() if b)
+    resultado["bodegas_disponibles"] = bodegas_cliente
+    if bodega_sel and bodega_sel in bodegas_cliente:
+        df_fungicidas = df_fungicidas[df_fungicidas["bodega"] == bodega_sel]
+    else:
+        resultado["bodega_sel"] = None
+
+    # Cada año se ve por separado, no se acumulan ciclos de distintos años.
+    anios_cliente = sorted(df_fungicidas["anio_mes"].str[:4].unique())
+    if not anios_cliente:
+        resultado["sin_fungicidas"] = True
+        return resultado
+    if anio_sel not in anios_cliente:
+        anio_sel = anios_cliente[-1]
+    resultado["anio_sel"] = anio_sel
+    resultado["anios_disponibles"] = anios_cliente
+    df_fungicidas = df_fungicidas[df_fungicidas["anio_mes"].str.startswith(anio_sel)]
+    if df_fungicidas.empty:
+        resultado["sin_fungicidas"] = True
+        return resultado
+
+    df_fungicidas = df_fungicidas.copy()
     df_fungicidas["fecha_dt"] = pd.to_datetime(df_fungicidas["fecha"])
+    df_fungicidas["producto_limpio"] = df_fungicidas["producto"].apply(limpiar_nombre_producto)
     grupos = []
     for numfact, g in df_fungicidas.groupby("numfact"):
         fecha_min = g["fecha_dt"].min()
-        productos = sorted(g["producto"].astype(str).str.strip().unique())
+        productos = sorted(g["producto_limpio"].unique())
         grupos.append({"numfact": numfact, "fecha": fecha_min, "productos": productos})
     grupos.sort(key=lambda x: (x["fecha"], x["numfact"]))
     for i, g in enumerate(grupos, start=1):
@@ -684,6 +731,7 @@ def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):
             "bodegas_disponibles": [], "vendedores_disponibles": [],
             "otros_anios": [], "comparar_anio": None, "meses_comparacion": None, "resumen_comparacion": None,
             "total_real": None, "total_presupuesto": None, "cumplimiento": None,
+            "diferencia_presupuesto_real": None, "promedio_cumplimiento": None,
             "pct_anio_transcurrido": None, "mes_actual_real_nombre": None,
         }
 
@@ -701,6 +749,12 @@ def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):
     total_presupuesto = sum(m["presupuesto"] for m in meses_anio if m.get("presupuesto"))
     total_presupuesto = round(total_presupuesto, 2) if total_presupuesto else None
     cumplimiento = round(total_real / total_presupuesto * 100, 1) if total_presupuesto else None
+    diferencia_presupuesto_real = round(total_presupuesto - total_real, 2) if total_presupuesto else None
+
+    # Promedio del % cumplido, solo de los meses que ya transcurrieron (los que
+    # tienen venta real y presupuesto cargados) -- los meses futuros no cuentan.
+    pcts_transcurridos = [m["cumplimiento_pct"] for m in meses_anio if m.get("cumplimiento_pct") is not None]
+    promedio_cumplimiento = round(sum(pcts_transcurridos) / len(pcts_transcurridos), 1) if pcts_transcurridos else None
 
     # % del año ya transcurrido segun la fecha real de hoy (no segun los datos
     # cargados), para poder comparar el ritmo: "vamos en el mes X (Y% del año)".
@@ -739,16 +793,19 @@ def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):
                 "monto_comparacion": round(monto_comp, 2) if monto_comp else None,
                 "variacion": variacion,
             })
+        variaciones = [m["variacion"] for m in meses_comparacion if m.get("variacion") is not None]
         resumen_comparacion = {
             "total_comparacion": round(total_comparacion, 2) if total_comparacion else None,
             "variacion_total": (
                 round((total_real - total_comparacion) / total_comparacion * 100, 1) if total_comparacion else None
             ),
+            "promedio_variacion": round(sum(variaciones) / len(variaciones), 1) if variaciones else None,
         }
 
     return {
         "meses_anio": meses_anio, "anio_sel": anio_sel, "anios_disponibles": anios_disponibles,
         "total_real": total_real, "total_presupuesto": total_presupuesto, "cumplimiento": cumplimiento,
+        "diferencia_presupuesto_real": diferencia_presupuesto_real, "promedio_cumplimiento": promedio_cumplimiento,
         "bodega_sel": bodega_sel, "vendedor_sel": vendedor_filter,
         "bodegas_disponibles": data.get("bodegas_disponibles"), "vendedores_disponibles": data.get("vendedores_disponibles"),
         "otros_anios": otros_anios, "comparar_anio": comparar_anio,

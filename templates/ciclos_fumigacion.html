@@ -44,6 +44,23 @@
         <option value="{{ c }}" {{ 'selected' if c == cliente_sel else '' }}>{{ c }}</option>
         {% endfor %}
       </select>
+      {% if data.anios_disponibles %}
+      <label>Año</label>
+      <select name="anio" onchange="this.form.submit()">
+        {% for a in data.anios_disponibles|reverse %}
+        <option value="{{ a }}" {{ 'selected' if a == data.anio_sel else '' }}>{{ a }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      {% if data.bodegas_disponibles|length > 1 %}
+      <label>Finca</label>
+      <select name="bodega" onchange="this.form.submit()">
+        <option value="">Todas</option>
+        {% for b in data.bodegas_disponibles %}
+        <option value="{{ b }}" {{ 'selected' if b == data.bodega_sel else '' }}>{{ b }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
       {% if current_user.rol == 'admin' and data.vendedores_disponibles|length > 1 %}
       <label>Vendedor</label>
       <select name="vendedor" onchange="this.form.submit()">
@@ -71,7 +88,7 @@
     </div>
   {% else %}
     <div class="card">
-      <h2>Cliente: {{ cliente_sel }}</h2>
+      <h2>Cliente: {{ cliente_sel }} — {{ data.anio_sel }}{% if data.bodega_sel %} ({{ data.bodega_sel }}){% endif %}</h2>
       <div class="admin-table-wrap">
         <table>
           <tr>
