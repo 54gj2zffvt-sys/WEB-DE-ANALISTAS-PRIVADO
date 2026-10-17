@@ -1434,6 +1434,36 @@ def get_presupuestos_mensuales(usuario):
     return {r["anio_mes"]: r["monto"] for r in rows}
 
 
+@app.route("/admin/debug-numfact")
+@admin_required
+def admin_debug_numfact():
+    """Diagnostico temporal: muestra el NumFact crudo (con repr, para ver
+    espacios/caracteres invisibles) de las ventas de un cliente, para
+    investigar por que una factura se esta partiendo en varios "ciclos"."""
+    cliente = request.args.get("cliente") or ""
+    finca = request.args.get("finca") or ""
+    mes = request.args.get("mes") or ""
+    conn = get_conn()
+    q = "SELECT fecha, anio_mes, producto, numfact, finca, bodega FROM ventas WHERE cliente = ?"
+    params = [cliente]
+    if finca:
+        q += " AND finca = ?"
+        params.append(finca)
+    if mes:
+        q += " AND anio_mes = ?"
+        params.append(mes)
+    q += " ORDER BY fecha"
+    filas = conn.execute(q, params).fetchall()
+    conn.close()
+    import html as html_mod
+    lineas = [
+        f"{r['fecha']} | producto={r['producto']!r} | numfact={r['numfact']!r} | "
+        f"finca={r['finca']!r} | bodega={r['bodega']!r}"
+        for r in filas
+    ]
+    return "<pre>" + html_mod.escape("\n".join(lineas)) + "</pre>"
+
+
 @app.route("/admin/usuarios", methods=["GET", "POST"])
 @admin_required
 def admin_usuarios():
