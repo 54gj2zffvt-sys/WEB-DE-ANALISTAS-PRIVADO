@@ -277,25 +277,35 @@ details.card[open] > summary { margin-bottom: 14px; }
   position: relative;
   z-index: 1;
   background:
-    linear-gradient(180deg, rgba(3,4,6,0.72) 0%, rgba(3,4,6,0.85) 55%, rgba(1,1,2,0.96) 100%),
+    linear-gradient(180deg, rgba(3,4,6,0.45) 0%, rgba(3,4,6,0.6) 55%, rgba(1,1,2,0.85) 100%),
     url('/static/images/fondo-login.webp') center center / cover no-repeat;
   background-attachment: fixed;
 }
+/* Borde con gradiente de 1px que simula el reflejo de luz en el canto del
+   vidrio (liquid glass), envolviendo la tarjeta de vidrio real (.auth-core). */
 .auth-shell {
   width: 100%;
   max-width: 380px;
-  padding: 6px;
-  border-radius: calc(var(--radius-lg) + 6px);
-  background: rgba(8,9,11,0.55);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  padding: 1px;
+  border-radius: calc(var(--radius-lg) + 7px);
+  background: linear-gradient(160deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0.08) 35%, rgba(255,255,255,0.03) 60%, rgba(255,255,255,0.22) 100%);
+  box-shadow: 0 24px 60px rgba(0,0,0,0.45);
 }
 .auth-core {
-  border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, rgba(10,11,14,0.55), rgba(10,11,14,0.35));
-  box-shadow: inset 0 1px 1px rgba(255,255,255,0.08);
+  border-radius: calc(var(--radius-lg) + 6px);
+  background: rgba(255,255,255,0.1);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,0.35),
+    inset 0 0 60px rgba(255,255,255,0.04);
   padding: 34px 26px;
+}
+.auth-core h1, .auth-core label { text-shadow: 0 1px 4px rgba(0,0,0,0.35); }
+.auth-core .eyebrow { background: rgba(10,10,14,0.55); color: #8fc8f5; }
+.auth-core input[type=text], .auth-core input[type=password] {
+  background: rgba(0,0,0,0.25);
+  border-color: rgba(255,255,255,0.22);
 }
 .auth-core h1 { font-size: 1.15rem; margin: 0 0 4px; }
 .auth-core p.sub { color: var(--muted); font-size: 0.85rem; margin: 0 0 26px; }
