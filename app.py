@@ -74,6 +74,17 @@ def normalize(s):
     return s
 
 
+def normalizar_numfact(valor):
+    """Quita el ".0" que deja Excel cuando una misma columna de NumFact tiene
+    celdas guardadas a veces como texto y a veces como numero (ej. "1234" vs
+    "1234.0" para la MISMA factura). Sin esto, una sola factura se partia en
+    varios "ciclos" o facturas distintas por error al agrupar/contar."""
+    s = str(valor).strip()
+    if s.endswith(".0") and s[:-2].lstrip("-").isdigit():
+        s = s[:-2]
+    return s
+
+
 def map_columns(columns):
     norm_cols = {normalize(c): c for c in columns}
     mapping = {}
@@ -155,6 +166,19 @@ def init_db():
             conn.execute(f"ALTER TABLE ventas ADD COLUMN {col} TEXT")
         except sqlite3.OperationalError:
             pass
+
+    # Corrige NumFact ya guardados con el ".0" que deja Excel cuando la misma
+    # columna tenia celdas a veces como texto y a veces como numero -- partia
+    # una misma factura en varias facturas/ciclos distintos por error. Se
+    # corre en cada arranque pero es un no-op una vez ya corregido.
+    for fila in conn.execute(
+        "SELECT DISTINCT numfact FROM ventas WHERE numfact LIKE '%.0'"
+    ).fetchall():
+        crudo = fila["numfact"]
+        limpio = normalizar_numfact(crudo)
+        if limpio != crudo:
+            conn.execute("UPDATE ventas SET numfact = ? WHERE numfact = ?", (limpio, crudo))
+    conn.commit()
     conn.execute(
         """CREATE TABLE IF NOT EXISTS usuarios (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1033,7 +1057,10 @@ def upload():
             "bodega": df[mapping["bodega"]].fillna("").astype(str).str.strip() if mapping.get("bodega") else "",
             "categoria": df[mapping["categoria"]].fillna("").astype(str).str.strip() if mapping.get("categoria") else "",
             "vendedor": df[mapping["vendedor"]].fillna("").astype(str).str.strip() if mapping.get("vendedor") else "",
-            "numfact": df[mapping["numfact"]].fillna("").astype(str).str.strip() if mapping.get("numfact") else "",
+            "numfact": (
+                df[mapping["numfact"]].fillna("").astype(str).str.strip().apply(normalizar_numfact)
+                if mapping.get("numfact") else ""
+            ),
             "finca": df[mapping["finca"]].fillna("").astype(str).str.strip() if mapping.get("finca") else "",
             "_valor_invalido": cantidad_raw.isna() | monto_raw.isna(),
         }
