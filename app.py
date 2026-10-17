@@ -726,22 +726,30 @@ def build_propuesta_valor(vendedor_filter=None, cliente_sel=None):
 
     df["fecha_dt"] = pd.to_datetime(df["fecha"])
     df = df.sort_values("fecha_dt")
+    # Se agrupa por el nombre SIN el tamaño/presentación (ej. "Swing Pro 5
+    # Litros" y "Swing Pro 60 Litros" son el mismo producto "Swing Pro"), y el
+    # precio siempre se calcula por litro -- no por el tamaño del empaque de
+    # esa venta en particular -- para que sea comparable entre presentaciones.
+    df["producto_limpio"] = df["producto"].apply(limpiar_nombre_producto)
 
     productos = []
-    for producto, g in df.groupby("producto"):
-        if not str(producto).strip():
+    for producto_limpio, g in df.groupby("producto_limpio"):
+        if not producto_limpio:
             continue
-        ultima = g.iloc[-1]
-        litros = ultima["cantidad_litros"]
-        if litros and litros > 0:
-            precio = ultima["monto"] / litros
+        g_con_litros = g[g["cantidad_litros"] > 0]
+        if not g_con_litros.empty:
+            # La venta mas reciente (de cualquier presentacion) que si tenga
+            # litros cargados, para un precio por litro real y actualizado.
+            ultima = g_con_litros.iloc[-1]
+            precio = ultima["monto"] / ultima["cantidad_litros"]
             unidad = "L"
         else:
+            ultima = g.iloc[-1]
             cantidad = ultima["cantidad"]
             precio = (ultima["monto"] / cantidad) if cantidad else 0
             unidad = "u"
         productos.append({
-            "producto": str(producto).strip(),
+            "producto": producto_limpio,
             "precio": round(precio, 2),
             "unidad": unidad,
             "mes_nombre": nombre_mes(ultima["anio_mes"]),
