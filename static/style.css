@@ -277,7 +277,7 @@ details.card[open] > summary { margin-bottom: 14px; }
   position: relative;
   z-index: 1;
   background:
-    linear-gradient(180deg, rgba(4,5,7,0.55) 0%, rgba(4,5,7,0.7) 55%, rgba(2,2,3,0.92) 100%),
+    linear-gradient(180deg, rgba(3,4,6,0.72) 0%, rgba(3,4,6,0.85) 55%, rgba(1,1,2,0.96) 100%),
     url('/static/images/fondo-login.webp') center center / cover no-repeat;
   background-attachment: fixed;
 }
