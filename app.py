@@ -1522,6 +1522,12 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     if df_all.empty:
         return None
 
+    # La misma marca en distintas presentaciones (ej. "Volta 1 Litro" y
+    # "Volta 5 Litros") se consolida bajo un solo nombre de producto en todo
+    # el dashboard -- las cantidades/litros/montos se suman entre
+    # presentaciones en vez de aparecer como productos repetidos.
+    df_all["producto"] = df_all["producto"].apply(limpiar_nombre_producto)
+
     vendedores_disponibles = sorted(v for v in df_all["vendedor"].unique() if v)
 
     if vendedor_filter:
@@ -1718,8 +1724,15 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
             entry["presupuesto"] = None
             entry["cumplimiento_pct"] = None
 
-    total_anio_actual = df[df["anio"] == anio_actual]["monto"].sum()
-    presupuesto_anio_actual = presupuesto_por_anio.get(anio_actual)
+    # "Ventas totales {año}" y su % de presupuesto se acotan a los meses hasta
+    # el que se eligio (mes_actual) -- no a todo lo cargado del año. Si se ve
+    # Junio, debe reflejar Enero-Junio, no arrastrar Julio-Septiembre aunque
+    # ya esten cargados (en modo "año completo" mes_actual ya es el ultimo
+    # mes del año, asi que ahi sigue siendo el año completo).
+    total_anio_actual = df[(df["anio"] == anio_actual) & (df["anio_mes"] <= mes_actual)]["monto"].sum()
+    presupuesto_anio_actual = sum(
+        monto for am, monto in presupuestos_mes.items() if am.startswith(anio_actual) and am <= mes_actual
+    ) or None
     cumplimiento_anio_actual = (
         round(total_anio_actual / presupuesto_anio_actual * 100, 1) if presupuesto_anio_actual else None
     )
