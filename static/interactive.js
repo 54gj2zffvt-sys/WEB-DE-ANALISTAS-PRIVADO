@@ -1,3 +1,9 @@
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("/sw.js").catch(function () {});
+  });
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   document.querySelectorAll("main table").forEach(function (table) {
     const rows = Array.from(table.querySelectorAll("tr"));

@@ -7,7 +7,7 @@ from functools import wraps
 from io import BytesIO
 
 import pandas as pd
-from flask import Flask, request, render_template, redirect, url_for, flash, abort, send_file
+from flask import Flask, request, render_template, redirect, url_for, flash, abort, send_file, send_from_directory
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -232,6 +232,23 @@ def admin_required(f):
             abort(403)
         return f(*args, **kwargs)
     return wrapper
+
+
+@app.route("/sw.js")
+def service_worker():
+    """Se sirve en la raiz (no en /static/) para que el service worker pueda
+    controlar toda la app, no solo /static/."""
+    response = send_from_directory("static", "sw.js")
+    response.headers["Service-Worker-Allowed"] = "/"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.route("/offline")
+def offline():
+    """Pantalla de respaldo que el service worker muestra cuando no hay
+    conexion y esa pagina nunca se guardo en la cache del celular."""
+    return render_template("offline.html")
 
 
 @app.route("/login", methods=["GET", "POST"])
