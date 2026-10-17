@@ -633,6 +633,165 @@ def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None, anio_sel=Non
     return resultado
 
 
+@app.route("/propuesta-valor")
+@login_required
+def propuesta_valor():
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
+    cliente_sel = request.args.get("cliente") or None
+    data = build_propuesta_valor(vendedor_filter, cliente_sel)
+    return render_template(
+        "propuesta_valor.html", data=data, vendedor_sel=vendedor_filter, cliente_sel=cliente_sel
+    )
+
+
+@app.route("/export/pdf/propuesta")
+@login_required
+def export_pdf_propuesta():
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
+    cliente_sel = request.args.get("cliente") or None
+    data = build_propuesta_valor(vendedor_filter, cliente_sel)
+    if not data or not data.get("productos_cliente"):
+        flash("Selecciona un cliente con productos para exportar la propuesta.", "error")
+        return redirect(url_for("propuesta_valor"))
+
+    precios_map = {p["producto"]: p for p in data["productos_cliente"]}
+    filas = []
+    for i in range(1, 7):
+        producto = request.args.get(f"producto{i}")
+        cantidad_raw = request.args.get(f"cantidad{i}")
+        if not producto or producto not in precios_map:
+            continue
+        try:
+            cantidad = float(cantidad_raw)
+        except (TypeError, ValueError):
+            continue
+        if cantidad <= 0:
+            continue
+        info = precios_map[producto]
+        filas.append({
+            "producto": producto,
+            "precio": info["precio"],
+            "unidad": info["unidad"],
+            "cantidad": cantidad,
+            "total": round(info["precio"] * cantidad, 2),
+        })
+
+    if not filas:
+        flash("Agrega al menos un producto con cantidad para exportar la propuesta.", "error")
+        return redirect(url_for("propuesta_valor", cliente=cliente_sel))
+
+    buffer = build_pdf_report_propuesta(cliente_sel, filas, current_user)
+    filename = f"propuesta-valor-{normalize(cliente_sel)}.pdf"
+    return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
+
+
+def build_propuesta_valor(vendedor_filter=None, cliente_sel=None):
+    """Para un cliente, el ultimo precio por litro (o por unidad, si no hay
+    litros) con el que se le vendio cada producto, segun su factura mas
+    reciente. Alimenta la calculadora de "Propuesta de valor"."""
+    conn = get_conn()
+    df_all = pd.read_sql_query("SELECT * FROM ventas", conn)
+    conn.close()
+    if df_all.empty:
+        return None
+
+    vendedores_disponibles = sorted(v for v in df_all["vendedor"].unique() if v)
+    if vendedor_filter:
+        df_all = df_all[df_all["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
+        if df_all.empty:
+            return None
+
+    clientes_disponibles = sorted(c for c in df_all["cliente"].unique() if c)
+
+    resultado = {
+        "clientes_disponibles": clientes_disponibles,
+        "vendedores_disponibles": vendedores_disponibles,
+        "productos_cliente": None,
+    }
+    if not cliente_sel or cliente_sel not in clientes_disponibles:
+        return resultado
+
+    df = df_all[df_all["cliente"] == cliente_sel].copy()
+    if df.empty:
+        resultado["productos_cliente"] = []
+        return resultado
+
+    df["fecha_dt"] = pd.to_datetime(df["fecha"])
+    df = df.sort_values("fecha_dt")
+
+    productos = []
+    for producto, g in df.groupby("producto"):
+        if not str(producto).strip():
+            continue
+        ultima = g.iloc[-1]
+        litros = ultima["cantidad_litros"]
+        if litros and litros > 0:
+            precio = ultima["monto"] / litros
+            unidad = "L"
+        else:
+            cantidad = ultima["cantidad"]
+            precio = (ultima["monto"] / cantidad) if cantidad else 0
+            unidad = "u"
+        productos.append({
+            "producto": str(producto).strip(),
+            "precio": round(precio, 2),
+            "unidad": unidad,
+            "mes_nombre": nombre_mes(ultima["anio_mes"]),
+        })
+    productos.sort(key=lambda p: p["producto"])
+    resultado["productos_cliente"] = productos
+    return resultado
+
+
+def build_pdf_report_propuesta(cliente, filas, user):
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=letter,
+        topMargin=1.5 * cm, bottomMargin=1.5 * cm, leftMargin=1.5 * cm, rightMargin=1.5 * cm,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("TituloReporte", parent=styles["Title"], textColor=colors.HexColor("#3348a8"))
+    h2_style = ParagraphStyle("H2Reporte", parent=styles["Heading2"], textColor=colors.HexColor("#4f5bd5"), spaceBefore=14)
+    normal = styles["BodyText"]
+    elems = []
+
+    scope = "Vista completa (todos los empleados)" if user.rol == "admin" else f"Ventas de {user.nombre or user.username}"
+    elems.append(Paragraph("Smart-Ventas — Propuesta de valor", title_style))
+    elems.append(Paragraph(f"Cliente: {cliente}", normal))
+    elems.append(Paragraph(scope, normal))
+    elems.append(Paragraph(f"Generado el {datetime.now().strftime('%d/%m/%Y %H:%M')}", normal))
+    elems.append(Spacer(1, 12))
+
+    headers = ["Producto", "Precio", "Cantidad", "Total"]
+    filas_tabla = [
+        [f["producto"], f"${f['precio']:,.2f}/{f['unidad']}", f"{f['cantidad']:,.2f}", f"${f['total']:,.2f}"]
+        for f in filas
+    ]
+    t = Table([headers] + filas_tabla, repeatRows=1, hAlign="LEFT")
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#4f5bd5")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef0fb")]),
+    ]))
+    elems.append(t)
+    elems.append(Spacer(1, 14))
+
+    total_general = sum(f["total"] for f in filas)
+    elems.append(Paragraph(f"<b>Total propuesta: ${total_general:,.2f}</b>", h2_style))
+
+    doc.build(elems)
+    buffer.seek(0)
+    return buffer
+
+
 def build_resumen_mensual_global(bodega_sel=None, vendedor_filter=None, username_presupuesto=None):
     """Resumen mes a mes de TODOS los años cargados (sin acotar a uno solo).
 

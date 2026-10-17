@@ -28,6 +28,7 @@
     <a class="link" href="{{ url_for('productos_destacados') }}">Productos clave</a>
     <a class="link" href="{{ url_for('ventas_vs_presupuesto') }}">Ventas vs presupuesto</a>
     <a class="link" href="{{ url_for('ciclos_fumigacion') }}">Ciclos de fumigación</a>
+    <a class="link" href="{{ url_for('propuesta_valor') }}">Propuesta de valor</a>
     {% if current_user.rol == 'admin' %}
       <a class="link" href="{{ url_for('admin_usuarios') }}">Usuarios</a>
     {% endif %}

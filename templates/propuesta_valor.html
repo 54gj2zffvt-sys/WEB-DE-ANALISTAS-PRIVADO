@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Propuesta de valor · Smart-Ventas</title>
+<link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/icon-32.png') }}">
+<link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='icons/icon-16.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/icon-180.png') }}">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Smart-Ventas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ static_v('style.css') }}">
+<script src="{{ static_v('interactive.js') }}" defer></script>
+<style>
+  .fila-propuesta {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 10px;
+    align-items: center;
+  }
+  .fila-propuesta select, .fila-propuesta input {
+    width: 100%;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 8px;
+    color: var(--text);
+    font-size: 0.82rem;
+    font-family: inherit;
+  }
+  .fila-propuesta input[readonly] { color: var(--muted); background: rgba(255,255,255,0.015); }
+  .fila-propuesta .lbl-fila { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .encabezado-propuesta {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .encabezado-propuesta span { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>Propuesta de valor<br><small>Smart-Ventas</small></div>
+  </div>
+  <div class="who">
+    <a class="link" href="{{ url_for('index') }}">← Volver al dashboard</a>
+    <a class="link" href="{{ url_for('productos_destacados') }}">Productos clave</a>
+  </div>
+</div>
+
+<main>
+  {% if not data %}
+    <div class="card empty">
+      Aún no hay ventas cargadas.<br>Sube tu archivo de ventas para ver esta sección.
+    </div>
+  {% else %}
+
+  <div class="card" style="padding:14px 18px;">
+    <form method="get" action="{{ url_for('propuesta_valor') }}" class="filter-row" style="flex-wrap:wrap;">
+      <label>Cliente</label>
+      <select name="cliente" onchange="this.form.submit()" style="flex:1;min-width:200px;">
+        <option value="">Selecciona un cliente...</option>
+        {% for c in data.clientes_disponibles %}
+        <option value="{{ c }}" {{ 'selected' if c == cliente_sel else '' }}>{{ c }}</option>
+        {% endfor %}
+      </select>
+      {% if current_user.rol == 'admin' and data.vendedores_disponibles|length > 1 %}
+      <label>Vendedor</label>
+      <select name="vendedor" onchange="this.form.submit()">
+        <option value="">Todos</option>
+        {% for v in data.vendedores_disponibles %}
+        <option value="{{ v }}" {{ 'selected' if v == vendedor_sel else '' }}>{{ v }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+    </form>
+  </div>
+
+  {% if not cliente_sel %}
+    <div class="card empty">
+      Selecciona un cliente para armar su propuesta de valor.
+    </div>
+  {% elif not data.productos_cliente %}
+    <div class="card empty">
+      <strong>{{ cliente_sel }}</strong> todavía no tiene productos comprados para calcular precios.
+    </div>
+  {% else %}
+    <div class="card">
+      <h2>Cliente: {{ cliente_sel }}</h2>
+      <p style="font-size:0.78rem;color:var(--muted);margin:0 0 14px;">
+        El precio se toma de la última factura de cada producto a este cliente. Funciona sin internet
+        una vez que esta pantalla ya se abrió con conexión.
+      </p>
+
+      <div class="encabezado-propuesta">
+        <span>Producto</span><span>Precio</span><span>Cantidad</span><span>Total</span>
+      </div>
+
+      {% for i in range(1, 7) %}
+      <div class="fila-propuesta" data-row="{{ i }}">
+        <select class="sel-producto">
+          <option value="">Selecciona...</option>
+        </select>
+        <input type="text" class="precio-display" readonly placeholder="—">
+        <input type="number" class="cantidad-input" min="0" step="any" placeholder="0" inputmode="decimal">
+        <input type="text" class="total-display" readonly placeholder="—">
+      </div>
+      {% endfor %}
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:2px solid var(--border-strong);">
+        <strong style="font-size:0.95rem;">Total propuesta</strong>
+        <strong id="totalGeneral" style="font-size:1.3rem;color:var(--accent);">$0.00</strong>
+      </div>
+
+      <button type="button" class="btn secondary" style="margin-top:16px;" onclick="exportarPropuestaPDF()">
+        Exportar PDF
+      </button>
+    </div>
+
+    <script>
+      const PRODUCTOS = {{ data.productos_cliente | tojson }};
+      const CLIENTE_SEL = {{ cliente_sel | tojson }};
+      const VENDEDOR_SEL = {{ (vendedor_sel or "") | tojson }};
+
+      function formatoMoneda(n) {
+        return "$" + n.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+
+      document.querySelectorAll(".fila-propuesta").forEach(function (fila) {
+        const selProducto = fila.querySelector(".sel-producto");
+        const precioDisplay = fila.querySelector(".precio-display");
+        const cantidadInput = fila.querySelector(".cantidad-input");
+        const totalDisplay = fila.querySelector(".total-display");
+
+        PRODUCTOS.forEach(function (p) {
+          const opt = document.createElement("option");
+          opt.value = p.producto;
+          opt.textContent = p.producto;
+          selProducto.appendChild(opt);
+        });
+
+        function recalcularFila() {
+          const p = PRODUCTOS.find(function (x) { return x.producto === selProducto.value; });
+          if (!p) {
+            precioDisplay.value = "";
+            totalDisplay.value = "";
+            recalcularTotalGeneral();
+            return;
+          }
+          precioDisplay.value = formatoMoneda(p.precio) + "/" + p.unidad;
+          const cantidad = parseFloat(cantidadInput.value) || 0;
+          const total = p.precio * cantidad;
+          totalDisplay.value = cantidad > 0 ? formatoMoneda(total) : "";
+          recalcularTotalGeneral();
+        }
+
+        selProducto.addEventListener("change", recalcularFila);
+        cantidadInput.addEventListener("input", recalcularFila);
+      });
+
+      function recalcularTotalGeneral() {
+        let total = 0;
+        document.querySelectorAll(".fila-propuesta").forEach(function (fila) {
+          const selProducto = fila.querySelector(".sel-producto");
+          const cantidadInput = fila.querySelector(".cantidad-input");
+          const p = PRODUCTOS.find(function (x) { return x.producto === selProducto.value; });
+          const cantidad = parseFloat(cantidadInput.value) || 0;
+          if (p && cantidad > 0) total += p.precio * cantidad;
+        });
+        document.getElementById("totalGeneral").textContent = formatoMoneda(total);
+      }
+
+      function exportarPropuestaPDF() {
+        const params = new URLSearchParams();
+        params.set("cliente", CLIENTE_SEL);
+        if (VENDEDOR_SEL) params.set("vendedor", VENDEDOR_SEL);
+        let hayFilas = false;
+        document.querySelectorAll(".fila-propuesta").forEach(function (fila) {
+          const i = fila.dataset.row;
+          const producto = fila.querySelector(".sel-producto").value;
+          const cantidad = fila.querySelector(".cantidad-input").value;
+          if (producto && parseFloat(cantidad) > 0) {
+            params.set("producto" + i, producto);
+            params.set("cantidad" + i, cantidad);
+            hayFilas = true;
+          }
+        });
+        if (!hayFilas) {
+          alert("Agrega al menos un producto con cantidad antes de exportar.");
+          return;
+        }
+        const src = "/export/pdf/propuesta?" + params.toString();
+        const volver = "/propuesta-valor?cliente=" + encodeURIComponent(CLIENTE_SEL);
+        const viewerParams = new URLSearchParams();
+        viewerParams.set("src", src);
+        viewerParams.set("volver", volver);
+        viewerParams.set("titulo", "Propuesta de valor");
+        window.location.href = "/pdf-viewer?" + viewerParams.toString();
+      }
+    </script>
+  {% endif %}
+
+  {% endif %}
+</main>
+</body>
+</html>
