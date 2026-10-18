@@ -652,7 +652,7 @@ def build_ciclos_fumigacion(vendedor_filter=None, cliente_sel=None, anio_sel=Non
     grupos.sort(key=lambda x: (x["fecha"], x["numfact"]))
     for i, g in enumerate(grupos, start=1):
         g["ciclo"] = i
-        g["mes_nombre"] = MESES_NOMBRE[g["fecha"].month - 1]
+        g["mes_nombre"] = f"{nombre_mes_abrev(g['fecha'].month)}-{str(g['fecha'].year)[-2:]}"
         del g["fecha"]
     resultado["ciclos"] = grupos
     resultado["max_productos"] = max(len(g["productos"]) for g in grupos)
@@ -953,7 +953,7 @@ def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):
     # cargados), para poder comparar el ritmo: "vamos en el mes X (Y% del año)".
     hoy = datetime.now()
     pct_anio_transcurrido = round(hoy.month / 12 * 100, 1) if anio_sel == str(hoy.year) else None
-    mes_actual_real_nombre = MESES_NOMBRE[hoy.month - 1] if anio_sel == str(hoy.year) else None
+    mes_actual_real_nombre = f"{nombre_mes_abrev(hoy.month)}-{str(hoy.year)[-2:]}" if anio_sel == str(hoy.year) else None
 
     # Comparador de años: independiente del presupuesto. Si el año elegido
     # esta incompleto (ej. solo hay datos hasta septiembre), compara contra
@@ -1240,15 +1240,24 @@ MESES_NOMBRE = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ]
+MESES_ABREV = [
+    "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+    "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
+]
 
 
 def nombre_mes(anio_mes):
-    """'2025-01' -> 'Enero 2025'"""
+    """'2025-01' -> 'Ene-25'"""
     try:
         anio, mes = anio_mes.split("-")
-        return f"{MESES_NOMBRE[int(mes) - 1]} {anio}"
+        return f"{MESES_ABREV[int(mes) - 1]}-{anio[-2:]}"
     except (ValueError, IndexError):
         return anio_mes
+
+
+def nombre_mes_abrev(numero_mes):
+    """1 -> 'Ene'"""
+    return MESES_ABREV[numero_mes - 1]
 
 
 def meses_de_trimestre(periodo_trimestre):

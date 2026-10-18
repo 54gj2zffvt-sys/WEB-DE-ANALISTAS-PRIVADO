@@ -166,7 +166,7 @@
         <tbody>
           {% for m in meses_comparacion %}
           <tr>
-            <td>{{ m.mes_nombre.split(' ')[0] }}</td>
+            <td>{{ m.mes_nombre.split('-')[0] }}</td>
             <td class="num">${{ "{:,.0f}".format(m.monto_actual) }}</td>
             <td class="num">{{ "${:,.0f}".format(m.monto_comparacion) if m.monto_comparacion else "—" }}</td>
             <td class="num">{% if m.variacion is not none %}{{ "%+.1f"|format(m.variacion) }}%{% else %}—{% endif %}</td>
