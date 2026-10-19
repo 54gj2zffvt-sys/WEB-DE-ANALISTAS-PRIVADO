@@ -29,15 +29,47 @@
   }
   .btn.primary { background: linear-gradient(135deg, #2f9ef0, #1f7fd1); color: #0a0c14; }
   .btn.secondary { background: rgba(255,255,255,0.08); color: #f3f4f8; border: 1px solid rgba(255,255,255,0.16); }
+  .btn:disabled { opacity: 0.6; }
 </style>
 </head>
 <body>
   <div class="wrap">
     <div class="icon">📄</div>
     <h1>{{ titulo }}</h1>
-    <p class="hint">El PDF se abre en una pestaña nueva o se descarga directo, según tu teléfono. Esta pantalla se queda abierta — cuando termines, solo vuelve aquí.</p>
-    <a class="btn primary" href="{{ src }}" target="_blank" rel="noopener">Ver / descargar PDF</a>
+    <p class="hint">Comparte el PDF directo por WhatsApp o correo, o ábrelo para verlo/descargarlo. Esta pantalla se queda abierta — cuando termines, solo vuelve aquí.</p>
+    <button class="btn primary" id="btnCompartir" type="button">📤 Compartir por WhatsApp / correo</button>
+    <a class="btn secondary" href="{{ src }}" target="_blank" rel="noopener">Ver / descargar PDF</a>
     <a class="btn secondary" href="{{ volver }}">✕ Volver al Dashboard</a>
   </div>
+  <script>
+    const pdfUrl = {{ src | tojson }};
+    const pdfTitulo = {{ titulo | tojson }};
+    const btnCompartir = document.getElementById('btnCompartir');
+    const textoOriginal = btnCompartir.textContent;
+
+    btnCompartir.addEventListener('click', async () => {
+      btnCompartir.disabled = true;
+      btnCompartir.textContent = 'Preparando...';
+      try {
+        const resp = await fetch(pdfUrl);
+        if (!resp.ok) throw new Error('No se pudo descargar el PDF');
+        const blob = await resp.blob();
+        const nombreArchivo = pdfTitulo.replace(/[^a-zA-Z0-9 _-]/g, '').trim() + '.pdf';
+        const archivo = new File([blob], nombreArchivo, { type: 'application/pdf' });
+        if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+          await navigator.share({ files: [archivo], title: pdfTitulo });
+        } else {
+          window.open(pdfUrl, '_blank', 'noopener');
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          window.open(pdfUrl, '_blank', 'noopener');
+        }
+      } finally {
+        btnCompartir.disabled = false;
+        btnCompartir.textContent = textoOriginal;
+      }
+    });
+  </script>
 </body>
 </html>
