@@ -265,13 +265,13 @@
       <summary>Top productos de {{ data.periodo_actual_label }}</summary>
       <canvas id="chartProductos"></canvas>
       <table>
-        <tr><th>Producto</th><th class="num">Cant.</th>{% if data.hay_litros %}<th class="num">Litros</th>{% endif %}<th class="num">Monto</th></tr>
+        <tr><th>Producto</th>{% if data.hay_litros %}<th class="num">Litros</th>{% endif %}<th class="num">Monto</th>{% if data.hay_litros %}<th class="num">Precio promedio por litro</th>{% endif %}</tr>
         {% for p in data.top_productos %}
         <tr>
           <td>{{ p.producto }}</td>
-          <td class="num">{{ "{:,.0f}".format(p.cantidad) }}</td>
           {% if data.hay_litros %}<td class="num">{{ "{:,.0f}".format(p.litros) }}</td>{% endif %}
           <td class="num">${{ "{:,.0f}".format(p.monto) }}</td>
+          {% if data.hay_litros %}<td class="num">{{ "${:,.2f}".format(p.precio_promedio_litro) if p.precio_promedio_litro is not none else "—" }}</td>{% endif %}
         </tr>
         {% endfor %}
       </table>
@@ -280,7 +280,8 @@
     {% if data.categorias_mes %}
     <details class="card">
       <summary>% Facturación por categoría</summary>
-      {% for titulo, filas in [(data.periodo_actual_label, data.categorias_mes), (data.trimestre_actual | trimestrenombre, data.categorias_trimestre), ("Año " ~ data.anio_actual, data.categorias_anio)] %}
+      {% set bloques_categoria = [("Año " ~ data.anio_actual, data.categorias_anio)] if data.es_anual else [(data.periodo_actual_label, data.categorias_mes), (data.trimestre_actual | trimestrenombre, data.categorias_trimestre)] %}
+      {% for titulo, filas in bloques_categoria %}
       <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
       <table>
         <tr><th>Categoría</th><th class="num">%</th><th class="num">Monto</th></tr>
@@ -299,7 +300,8 @@
     {% if data.bodegas_mes %}
     <details class="card">
       <summary>Resumen por bodega</summary>
-      {% for titulo, filas in [(data.periodo_actual_label, data.bodegas_mes), (data.trimestre_actual | trimestrenombre, data.bodegas_trimestre), ("Año " ~ data.anio_actual, data.bodegas_anio)] %}
+      {% set bloques_bodega = [("Año " ~ data.anio_actual, data.bodegas_anio)] if data.es_anual else [(data.periodo_actual_label, data.bodegas_mes), (data.trimestre_actual | trimestrenombre, data.bodegas_trimestre)] %}
+      {% for titulo, filas in bloques_bodega %}
       <p style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin:14px 0 6px;">{{ titulo }}</p>
       <table>
         <tr><th>Bodega</th><th class="num">%</th><th class="num">Monto</th></tr>

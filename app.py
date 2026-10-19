@@ -1718,6 +1718,10 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         .head(10)
         .reset_index()
     )
+    top_productos["precio_promedio_litro"] = (top_productos["monto"] / top_productos["litros"]).round(2)
+    top_productos["precio_promedio_litro"] = top_productos["precio_promedio_litro"].astype(object).where(
+        top_productos["litros"] > 0, None
+    )
     compras_col = ("numfact", "nunique") if hay_numfact else ("fecha", "count")
     top_clientes = (
         df_actual.groupby("cliente")
@@ -1733,13 +1737,19 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     clientes_historicos = set(df_historico["cliente"].unique())
     clientes_nuevos = clientes_mes_actual - clientes_historicos
 
-    clientes_inactivos_set = clientes_historicos - clientes_mes_actual
-    # El monto "historico" que se le muestra al usuario se acota al año que se
-    # esta analizando (no se suma lo comprado en años anteriores), para que no
-    # se vea como un numero acumulado de toda la vida del cliente.
-    df_historico_anio = df[(df["anio_mes"].str.startswith(anio_actual)) & (df["anio_mes"] != mes_actual)]
+    # "Clientes que no compraron": en modo año completo se compara
+    # especificamente contra el año anterior (no contra todo el historico
+    # combinado); en modo mes, contra el resto del mismo año. En ambos casos
+    # el monto mostrado tambien sale de ese mismo periodo de comparacion, para
+    # que no se vea como un acumulado de toda la vida del cliente.
+    if es_anual:
+        df_comparacion_inactivos = df[df["anio_mes"].str.startswith(anio_anterior)]
+    else:
+        df_comparacion_inactivos = df[(df["anio_mes"].str.startswith(anio_actual)) & (df["anio_mes"] != mes_actual)]
+    clientes_comparacion_inactivos = set(df_comparacion_inactivos["cliente"].unique())
+    clientes_inactivos_set = clientes_comparacion_inactivos - clientes_mes_actual
     valor_hist_cliente = (
-        df_historico_anio[df_historico_anio["cliente"].isin(clientes_inactivos_set)]
+        df_comparacion_inactivos[df_comparacion_inactivos["cliente"].isin(clientes_inactivos_set)]
         .groupby("cliente")["monto"]
         .sum()
         .sort_values(ascending=False)
@@ -2005,27 +2015,38 @@ def summarize_period(d, hay_litros, hay_numfact):
     total = d["monto"].sum()
     n_clientes = d["cliente"].nunique()
     n_productos = d["producto"].nunique()
-    top_producto = top_cliente = None
+    top_productos_3 = []
+    top_clientes_3 = []
     concentracion_top3 = 0
+    concentracion_clientes_top3 = 0
+    mejor_mes = peor_mes = None
     if not d.empty:
         por_producto = d.groupby("producto")["monto"].sum().sort_values(ascending=False)
         if not por_producto.empty:
-            top_producto = por_producto.index[0]
+            top_productos_3 = list(por_producto.head(3).index)
             concentracion_top3 = (por_producto.head(3).sum() / total * 100) if total else 0
-        por_cliente = d.groupby("cliente")["monto"].sum()
+        por_cliente = d.groupby("cliente")["monto"].sum().sort_values(ascending=False)
         if not por_cliente.empty:
-            top_cliente = por_cliente.idxmax()
+            top_clientes_3 = list(por_cliente.head(3).index)
+            concentracion_clientes_top3 = (por_cliente.head(3).sum() / total * 100) if total else 0
+        por_mes = d.groupby("anio_mes")["monto"].sum()
+        if len(por_mes) > 1:
+            mejor_mes = (por_mes.idxmax(), por_mes.max())
+            peor_mes = (por_mes.idxmin(), por_mes.min())
     n_transacciones = d["numfact"].nunique() if hay_numfact else len(d)
     litros = d["cantidad_litros"].sum() if hay_litros else 0
     return {
         "total": total,
         "n_clientes": n_clientes,
         "n_productos": n_productos,
-        "top_producto": top_producto,
-        "top_cliente": top_cliente,
+        "top_productos_3": top_productos_3,
+        "top_clientes_3": top_clientes_3,
         "n_transacciones": n_transacciones,
         "litros": litros,
         "concentracion_top3": concentracion_top3,
+        "concentracion_clientes_top3": concentracion_clientes_top3,
+        "mejor_mes": mejor_mes,
+        "peor_mes": peor_mes,
     }
 
 
@@ -2063,14 +2084,23 @@ def build_periodos(df, key_col, keys_ordenadas, label_singular, hay_litros, hay_
             )
             texto += f", {'un alza' if crecimiento >= 0 else 'una baja'} de {abs(crecimiento):.1f}% vs {comparativo_txt}"
         texto += f". {s['n_clientes']} clientes y {s['n_transacciones']} {etiqueta_transacciones} en {s['n_productos']} productos distintos."
-        if s["top_producto"]:
-            texto += f" Producto líder: {s['top_producto']}."
-        if s["top_cliente"]:
-            texto += f" Cliente líder: {s['top_cliente']}."
+        if s["top_productos_3"]:
+            texto += f" Productos líderes: {', '.join(s['top_productos_3'])}."
+        if s["top_clientes_3"]:
+            texto += f" Clientes líderes: {', '.join(s['top_clientes_3'])}."
         if hay_litros and s["litros"]:
             texto += f" {s['litros']:,.0f} litros vendidos."
         if s["concentracion_top3"] >= 50:
             texto += f" El {s['concentracion_top3']:.0f}% de las ventas vino de solo 3 productos."
+        if s["concentracion_clientes_top3"] >= 50:
+            texto += f" El {s['concentracion_clientes_top3']:.0f}% de las ventas vino de solo 3 clientes — conviene cuidarlos de cerca."
+        if label_singular == "año" and s["mejor_mes"] and s["peor_mes"]:
+            mejor_nombre, mejor_monto = s["mejor_mes"]
+            peor_nombre, peor_monto = s["peor_mes"]
+            texto += (
+                f" El mejor mes fue {nombre_mes(mejor_nombre)} (${mejor_monto:,.0f}) "
+                f"y el más flojo {nombre_mes(peor_nombre)} (${peor_monto:,.0f})."
+            )
 
         out.append({
             "periodo": key,
