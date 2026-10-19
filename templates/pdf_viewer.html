@@ -30,22 +30,34 @@
   .btn.primary { background: linear-gradient(135deg, #2f9ef0, #1f7fd1); color: #0a0c14; }
   .btn.secondary { background: rgba(255,255,255,0.08); color: #f3f4f8; border: 1px solid rgba(255,255,255,0.16); }
   .btn:disabled { opacity: 0.6; }
+  #accionesPosteriores { display: none; }
 </style>
 </head>
 <body>
   <div class="wrap">
     <div class="icon">📄</div>
     <h1>{{ titulo }}</h1>
-    <p class="hint">Comparte el PDF directo por WhatsApp o correo, o ábrelo para verlo/descargarlo. Esta pantalla se queda abierta — cuando termines, solo vuelve aquí.</p>
-    <button class="btn primary" id="btnCompartir" type="button">📤 Compartir por WhatsApp / correo</button>
-    <a class="btn secondary" href="{{ src }}" target="_blank" rel="noopener">Ver / descargar PDF</a>
-    <a class="btn secondary" href="{{ volver }}">✕ Volver al Dashboard</a>
+    <p class="hint" id="hintInicial">El PDF se abre en una pestaña nueva o se descarga directo, según tu teléfono. Esta pantalla se queda abierta — cuando termines, vuelve aquí.</p>
+    <p class="hint" id="hintListo" style="display:none;">Cuando termines de verlo, puedes compartirlo o volver al dashboard.</p>
+
+    <a class="btn primary" id="btnVer" href="{{ src }}" target="_blank" rel="noopener">Ver / descargar PDF</a>
+
+    <div id="accionesPosteriores">
+      <button class="btn secondary" id="btnCompartir" type="button">📤 Compartir por WhatsApp / correo</button>
+      <a class="btn secondary" href="{{ volver }}">✕ Volver al Dashboard</a>
+    </div>
   </div>
   <script>
     const pdfUrl = {{ src | tojson }};
     const pdfTitulo = {{ titulo | tojson }};
     const btnCompartir = document.getElementById('btnCompartir');
     const textoOriginal = btnCompartir.textContent;
+
+    document.getElementById('btnVer').addEventListener('click', () => {
+      document.getElementById('hintInicial').style.display = 'none';
+      document.getElementById('hintListo').style.display = 'block';
+      document.getElementById('accionesPosteriores').style.display = 'block';
+    });
 
     btnCompartir.addEventListener('click', async () => {
       btnCompartir.disabled = true;

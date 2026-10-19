@@ -204,14 +204,14 @@
       <canvas id="chartMensual"></canvas>
       <table>
         <tr>
-          <th>Mes</th><th class="num">Monto</th><th class="num">Acumulado año</th><th class="num">% Presupuesto</th>
+          <th>Mes</th><th class="num">Presupuesto</th><th class="num">Monto</th><th class="num">Acumulado año</th><th class="num">% Presupuesto</th>
           {% if data.hay_litros %}<th class="num">Litros</th>{% endif %}
-          <th class="num">Clientes</th><th class="num">Productos</th>
-          <th class="num">{{ 'Facturas' if data.hay_numfact else 'Líneas' }}</th>
+          <th class="num">Clientes</th>
         </tr>
         {% for m in data.resumen_mensual %}
         <tr>
           <td>{{ m.mes_nombre }}</td>
+          <td class="num">{{ "${:,.0f}".format(m.presupuesto) if m.presupuesto else "—" }}</td>
           <td class="num">${{ "{:,.0f}".format(m.monto) }}</td>
           <td class="num">${{ "{:,.0f}".format(m.acumulado) }}</td>
           <td class="num">
@@ -221,8 +221,6 @@
           </td>
           {% if data.hay_litros %}<td class="num">{{ "{:,.0f}".format(m.litros) }}</td>{% endif %}
           <td class="num">{{ m.clientes }}</td>
-          <td class="num">{{ m.productos }}</td>
-          <td class="num">{{ m.transacciones }}</td>
         </tr>
         {% endfor %}
       </table>

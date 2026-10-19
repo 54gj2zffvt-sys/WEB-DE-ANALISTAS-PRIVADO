@@ -187,9 +187,9 @@
             <td>Total</td>
             <td class="num">${{ "{:,.0f}".format(total_real) }}</td>
             <td class="num">{{ "${:,.0f}".format(resumen_comparacion.total_comparacion) if resumen_comparacion.total_comparacion is not none else "—" }}</td>
-            <td class="num"{% if resumen_comparacion.promedio_variacion is not none %} style="color: {{ 'var(--accent)' if resumen_comparacion.promedio_variacion >= 0 else 'var(--danger)' }};"{% endif %}>
-              {% if resumen_comparacion.promedio_variacion is not none %}
-                {{ "%+.1f"|format(resumen_comparacion.promedio_variacion) }}%
+            <td class="num"{% if resumen_comparacion.variacion_total is not none %} style="color: {{ 'var(--accent)' if resumen_comparacion.variacion_total >= 0 else 'var(--danger)' }};"{% endif %}>
+              {% if resumen_comparacion.variacion_total is not none %}
+                {{ "%+.1f"|format(resumen_comparacion.variacion_total) }}%
               {% else %}—{% endif %}
             </td>
           </tr>

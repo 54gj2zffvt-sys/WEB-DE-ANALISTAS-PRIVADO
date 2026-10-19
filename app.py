@@ -986,13 +986,11 @@ def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):
                 "monto_comparacion": round(monto_comp, 2) if monto_comp else None,
                 "variacion": variacion,
             })
-        variaciones = [m["variacion"] for m in meses_comparacion if m.get("variacion") is not None]
         resumen_comparacion = {
             "total_comparacion": round(total_comparacion, 2) if total_comparacion else None,
             "variacion_total": (
                 round((total_real - total_comparacion) / total_comparacion * 100, 1) if total_comparacion else None
             ),
-            "promedio_variacion": round(sum(variaciones) / len(variaciones), 1) if variaciones else None,
         }
 
     return {
@@ -2153,14 +2151,19 @@ def build_pdf_report(data, user):
         elems.append(Paragraph(f"• {i}", normal))
     elems.append(Spacer(1, 10))
 
-    encabezados_mes = ["Mes", "Monto", "Acumulado año"]
+    encabezados_mes = ["Mes", "Presupuesto", "Monto", "Acumulado año"]
     if data["hay_litros"]:
         encabezados_mes.append("Litros")
     encabezados_mes.append("Clientes")
     encabezados_mes.append("% Presupuesto")
     filas_mes = []
     for m in data["resumen_mensual"]:
-        fila = [m["mes_nombre"], f"${m['monto']:,.0f}", f"${m['acumulado']:,.0f}"]
+        fila = [
+            m["mes_nombre"],
+            f"${m['presupuesto']:,.0f}" if m.get("presupuesto") else "—",
+            f"${m['monto']:,.0f}",
+            f"${m['acumulado']:,.0f}",
+        ]
         if data["hay_litros"]:
             fila.append(f"{m['litros']:,.0f}")
         fila.append(m["clientes"])
