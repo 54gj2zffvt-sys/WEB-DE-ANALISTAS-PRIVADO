@@ -191,17 +191,17 @@
       </div>
     </div>
 
-    <div class="card">
-      <h2>🧠 Lectura del analista</h2>
+    <details class="card" open>
+      <summary>🧠 Lectura del analista</summary>
       <ul class="insights">
         {% for i in data.insights %}
           <li>{{ i }}</li>
         {% endfor %}
       </ul>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2>Ventas mes a mes — {{ data.anio_actual }}</h2>
+    <details class="card" open>
+      <summary>Ventas mes a mes — {{ data.anio_actual }}</summary>
       <canvas id="chartMensual"></canvas>
       <table>
         <tr>
@@ -225,10 +225,10 @@
         </tr>
         {% endfor %}
       </table>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2>Detalle mes a mes explicado — {{ data.anio_actual }}</h2>
+    <details class="card" open>
+      <summary>Detalle mes a mes explicado — {{ data.anio_actual }}</summary>
       <ul class="insights">
         {% for n in data.narrativa_mensual %}
         <li>
@@ -236,7 +236,7 @@
         </li>
         {% endfor %}
       </ul>
-    </div>
+    </details>
 
     {% if data.resumen_trimestral|length > 1 %}
     <div class="section-divider">📊 Detalle por trimestre</div>
@@ -261,8 +261,8 @@
     </details>
     {% endif %}
 
-    <div class="card">
-      <h2>Top productos de {{ data.periodo_actual_label }}</h2>
+    <details class="card" open>
+      <summary>Top productos de {{ data.periodo_actual_label }}</summary>
       <canvas id="chartProductos"></canvas>
       <table>
         <tr><th>Producto</th><th class="num">Cant.</th>{% if data.hay_litros %}<th class="num">Litros</th>{% endif %}<th class="num">Monto</th></tr>
@@ -275,7 +275,7 @@
         </tr>
         {% endfor %}
       </table>
-    </div>
+    </details>
 
     {% if data.categorias_mes %}
     <details class="card">
@@ -315,8 +315,8 @@
     </details>
     {% endif %}
 
-    <div class="card">
-      <h2>Top clientes de {{ data.periodo_actual_label }}</h2>
+    <details class="card" open>
+      <summary>Top clientes de {{ data.periodo_actual_label }}</summary>
       <canvas id="chartClientes"></canvas>
       <table>
         <tr><th>Cliente</th><th class="num">{{ 'Facturas' if data.hay_numfact else 'Compras' }}</th><th class="num">Monto</th></tr>
@@ -328,10 +328,10 @@
         </tr>
         {% endfor %}
       </table>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2>Clientes que no compraron en {{ data.periodo_actual_label }}</h2>
+    <details class="card" open>
+      <summary>Clientes que no compraron en {{ data.periodo_actual_label }}</summary>
       {% if data.clientes_inactivos %}
       <table>
         <tr><th>Cliente</th><th class="num">Histórico</th></tr>
@@ -345,13 +345,13 @@
       {% else %}
       <p style="color:var(--muted);font-size:0.85rem;">Todos los clientes históricos compraron en {{ data.periodo_actual_label }} 🎉</p>
       {% endif %}
-    </div>
+    </details>
 
     {% if data.clientes_nuevos %}
-    <div class="card">
-      <h2>Clientes nuevos en {{ data.periodo_actual_label }}</h2>
+    <details class="card" open>
+      <summary>Clientes nuevos en {{ data.periodo_actual_label }}</summary>
       <p>{% for c in data.clientes_nuevos %}<span class="badge">{{ c }}</span>{% endfor %}</p>
-    </div>
+    </details>
     {% endif %}
 
     <div class="section-divider">📈 Resumen anual</div>
@@ -372,8 +372,8 @@
       </ul>
     </details>
 
-    <div class="card">
-      <h2>{{ 'Lotes cargados (todos)' if current_user.rol == 'admin' else 'Tus archivos subidos' }}</h2>
+    <details class="card">
+      <summary>{{ 'Lotes cargados (todos)' if current_user.rol == 'admin' else 'Tus archivos subidos' }}</summary>
       <ul class="lote-list">
         {% for l in lotes %}
         <li style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
@@ -403,7 +403,7 @@
         <button type="submit" class="btn danger-outline">Borrar mis datos</button>
       </form>
       {% endif %}
-    </div>
+    </details>
 
     <script>
       const mensual = {{ data.resumen_mensual | tojson }};

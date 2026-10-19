@@ -4,6 +4,23 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+// Las secciones colapsables (<details class="card">) pueden traer un <canvas>
+// de Chart.js adentro. Si el grafico se crea mientras la seccion esta
+// cerrada, el canvas mide 0x0 y el grafico queda invisible/roto al abrir.
+// Al abrirse, se le pide a Chart.js que recalcule el tamano.
+document.addEventListener("DOMContentLoaded", function () {
+  if (typeof Chart === "undefined") return;
+  document.querySelectorAll("details.card").forEach(function (det) {
+    det.addEventListener("toggle", function () {
+      if (!det.open) return;
+      det.querySelectorAll("canvas").forEach(function (canvas) {
+        const chart = Chart.getChart(canvas);
+        if (chart) chart.resize();
+      });
+    });
+  });
+});
+
 document.addEventListener("DOMContentLoaded", function () {
   document.querySelectorAll("main table").forEach(function (table) {
     const rows = Array.from(table.querySelectorAll("tr"));

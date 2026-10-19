@@ -1734,8 +1734,12 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     clientes_nuevos = clientes_mes_actual - clientes_historicos
 
     clientes_inactivos_set = clientes_historicos - clientes_mes_actual
+    # El monto "historico" que se le muestra al usuario se acota al año que se
+    # esta analizando (no se suma lo comprado en años anteriores), para que no
+    # se vea como un numero acumulado de toda la vida del cliente.
+    df_historico_anio = df[(df["anio_mes"].str.startswith(anio_actual)) & (df["anio_mes"] != mes_actual)]
     valor_hist_cliente = (
-        df_historico[df_historico["cliente"].isin(clientes_inactivos_set)]
+        df_historico_anio[df_historico_anio["cliente"].isin(clientes_inactivos_set)]
         .groupby("cliente")["monto"]
         .sum()
         .sort_values(ascending=False)
