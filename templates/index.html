@@ -25,6 +25,7 @@
     <div>Smart-Ventas<br><small>{{ 'Vista completa' if current_user.rol == 'admin' else 'Tus ventas' }}</small></div>
   </div>
   <div class="who">
+    <a class="link active" href="{{ url_for('index') }}">Dashboard</a>
     <a class="link" href="{{ url_for('productos_destacados') }}">Productos clave</a>
     <a class="link" href="{{ url_for('ventas_vs_presupuesto') }}">Ventas vs presupuesto</a>
     <a class="link" href="{{ url_for('ciclos_fumigacion') }}">Ciclos de fumigación</a>
@@ -170,6 +171,15 @@
         <div class="kpi-shell"><div class="kpi-core">
           <div class="label">% presupuesto anual total {{ data.anio_actual }}</div>
           <div class="value {{ 'up' if data.cumplimiento_anio_completo >= 100 else '' }}">{{ "%.0f"|format(data.cumplimiento_anio_completo) }}%</div>
+          {% if data.diferencia_anio_completo is not none %}
+          <div style="font-size:0.68rem;color:var(--muted);margin-top:3px;">
+            {% if data.diferencia_anio_completo < 0 %}
+              Faltan ${{ "{:,.0f}".format(data.diferencia_anio_completo|abs) }}
+            {% else %}
+              +${{ "{:,.0f}".format(data.diferencia_anio_completo) }} de superávit
+            {% endif %}
+          </div>
+          {% endif %}
         </div></div>
         {% endif %}
         {% if data.presupuesto_mes_actual %}

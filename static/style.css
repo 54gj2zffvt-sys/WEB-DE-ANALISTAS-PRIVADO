@@ -79,6 +79,14 @@ body::after {
 }
 .topbar a.link { color: var(--text); text-decoration: none; opacity: 0.8; }
 .topbar a.link:hover { opacity: 1; }
+.topbar a.link.active {
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 4px 10px;
+  border-radius: 8px;
+  opacity: 1;
+}
 
 main {
   position: relative;

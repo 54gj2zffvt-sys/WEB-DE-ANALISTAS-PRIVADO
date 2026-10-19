@@ -24,8 +24,9 @@
     <div>Ventas vs presupuesto<br><small>Smart-Ventas</small></div>
   </div>
   <div class="who">
-    <a class="link" href="{{ url_for('index') }}">← Volver al dashboard</a>
+    <a class="link" href="{{ url_for('index') }}">Dashboard</a>
     <a class="link" href="{{ url_for('productos_destacados') }}">Productos clave</a>
+    <a class="link active" href="{{ url_for('ventas_vs_presupuesto') }}">Ventas vs presupuesto</a>
     <a class="link" href="{{ url_for('ciclos_fumigacion') }}">Ciclos de fumigación</a>
     <a class="link" href="{{ url_for('propuesta_valor') }}">Propuesta de valor</a>
   </div>
@@ -117,23 +118,23 @@
             <td>{{ m.mes_nombre }}{% if not m.tiene_venta_real %} <span style="color:var(--muted);">(aún no cargado)</span>{% endif %}</td>
             <td class="num">{{ "${:,.0f}".format(m.monto) if m.tiene_venta_real else "—" }}</td>
             <td class="num">{{ "${:,.0f}".format(m.presupuesto) if m.presupuesto else "—" }}</td>
-            <td class="num">{{ "%.0f"|format(m.cumplimiento_pct) + "%" if m.cumplimiento_pct else "—" }}</td>
+            <td class="num"{% if m.cumplimiento_pct %} style="color: {{ 'var(--accent)' if m.cumplimiento_pct >= 100 else 'var(--danger)' }};"{% endif %}>{{ "%.0f"|format(m.cumplimiento_pct) + "%" if m.cumplimiento_pct else "—" }}</td>
           </tr>
           {% endfor %}
           <tr style="font-weight:700;border-top:2px solid var(--border-strong);">
             <td>Total</td>
             <td class="num">${{ "{:,.0f}".format(total_real) }}</td>
             <td class="num">{{ "${:,.0f}".format(total_presupuesto) if total_presupuesto else "—" }}</td>
-            <td class="num">{{ "%.0f"|format(promedio_cumplimiento) + "%" if promedio_cumplimiento is not none else "—" }}</td>
+            <td class="num"{% if promedio_cumplimiento is not none %} style="color: {{ 'var(--accent)' if promedio_cumplimiento >= 100 else 'var(--danger)' }};"{% endif %}>{{ "%.0f"|format(promedio_cumplimiento) + "%" if promedio_cumplimiento is not none else "—" }}</td>
           </tr>
         </tbody>
       </table>
     </div>
-    {% if diferencia_presupuesto_real is not none %}
+    {% if diferencia_real_presupuesto is not none %}
     <p style="font-size:0.78rem;color:var(--muted);margin:10px 0 0;">
-      Diferencia (presupuesto − venta real):
-      <strong style="color: {{ 'var(--danger)' if diferencia_presupuesto_real > 0 else 'var(--accent2)' }};">
-        {{ "-${:,.0f}".format(diferencia_presupuesto_real|abs) if diferencia_presupuesto_real < 0 else "+${:,.0f}".format(diferencia_presupuesto_real) }}
+      Diferencia (venta real − presupuesto):
+      <strong style="color: {{ 'var(--danger)' if diferencia_real_presupuesto < 0 else 'var(--accent2)' }};">
+        {{ "-${:,.0f}".format(diferencia_real_presupuesto|abs) if diferencia_real_presupuesto < 0 else "+${:,.0f}".format(diferencia_real_presupuesto) }}
       </strong>
     </p>
     {% endif %}
@@ -179,14 +180,14 @@
             <td>{{ m.mes_nombre.split('-')[0] }}</td>
             <td class="num">${{ "{:,.0f}".format(m.monto_actual) }}</td>
             <td class="num">{{ "${:,.0f}".format(m.monto_comparacion) if m.monto_comparacion else "—" }}</td>
-            <td class="num">{% if m.variacion is not none %}{{ "%+.1f"|format(m.variacion) }}%{% else %}—{% endif %}</td>
+            <td class="num"{% if m.variacion is not none %} style="color: {{ 'var(--accent)' if m.variacion >= 0 else 'var(--danger)' }};"{% endif %}>{% if m.variacion is not none %}{{ "%+.1f"|format(m.variacion) }}%{% else %}—{% endif %}</td>
           </tr>
           {% endfor %}
           <tr style="font-weight:700;border-top:2px solid var(--border-strong);">
             <td>Total</td>
             <td class="num">${{ "{:,.0f}".format(total_real) }}</td>
             <td class="num">{{ "${:,.0f}".format(resumen_comparacion.total_comparacion) if resumen_comparacion.total_comparacion is not none else "—" }}</td>
-            <td class="num">
+            <td class="num"{% if resumen_comparacion.promedio_variacion is not none %} style="color: {{ 'var(--accent)' if resumen_comparacion.promedio_variacion >= 0 else 'var(--danger)' }};"{% endif %}>
               {% if resumen_comparacion.promedio_variacion is not none %}
                 {{ "%+.1f"|format(resumen_comparacion.promedio_variacion) }}%
               {% else %}—{% endif %}

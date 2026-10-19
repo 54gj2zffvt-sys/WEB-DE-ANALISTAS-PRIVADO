@@ -924,7 +924,7 @@ def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):
             "bodegas_disponibles": [], "vendedores_disponibles": [],
             "otros_anios": [], "comparar_anio": None, "meses_comparacion": None, "resumen_comparacion": None,
             "total_real": None, "total_presupuesto": None, "cumplimiento": None,
-            "diferencia_presupuesto_real": None, "promedio_cumplimiento": None,
+            "diferencia_real_presupuesto": None, "promedio_cumplimiento": None,
             "pct_anio_transcurrido": None, "mes_actual_real_nombre": None,
         }
 
@@ -942,7 +942,7 @@ def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):
     total_presupuesto = sum(m["presupuesto"] for m in meses_anio if m.get("presupuesto"))
     total_presupuesto = round(total_presupuesto, 2) if total_presupuesto else None
     cumplimiento = round(total_real / total_presupuesto * 100, 1) if total_presupuesto else None
-    diferencia_presupuesto_real = round(total_presupuesto - total_real, 2) if total_presupuesto else None
+    diferencia_real_presupuesto = round(total_real - total_presupuesto, 2) if total_presupuesto else None
 
     # Promedio del % cumplido, solo de los meses que ya transcurrieron (los que
     # tienen venta real y presupuesto cargados) -- los meses futuros no cuentan.
@@ -998,7 +998,7 @@ def calcular_ventas_vs_presupuesto(bodega_sel, vendedor_filter):
     return {
         "meses_anio": meses_anio, "anio_sel": anio_sel, "anios_disponibles": anios_disponibles,
         "total_real": total_real, "total_presupuesto": total_presupuesto, "cumplimiento": cumplimiento,
-        "diferencia_presupuesto_real": diferencia_presupuesto_real, "promedio_cumplimiento": promedio_cumplimiento,
+        "diferencia_real_presupuesto": diferencia_real_presupuesto, "promedio_cumplimiento": promedio_cumplimiento,
         "bodega_sel": bodega_sel, "vendedor_sel": vendedor_filter,
         "bodegas_disponibles": data.get("bodegas_disponibles"), "vendedores_disponibles": data.get("vendedores_disponibles"),
         "otros_anios": otros_anios, "comparar_anio": comparar_anio,
