@@ -1748,6 +1748,18 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
     diferencia_anio_actual = (
         round(total_anio_actual - presupuesto_anio_actual, 2) if presupuesto_anio_actual else None
     )
+    # Ademas del % de cumplimiento acotado a los meses transcurridos (ritmo),
+    # se calcula el % contra el presupuesto COMPLETO del año (los 12 meses,
+    # se hayan cargado o no), para saber cuanto de la meta anual ya se alcanzo.
+    presupuesto_anio_completo = sum(
+        monto for am, monto in presupuestos_mes.items() if am.startswith(anio_actual)
+    ) or None
+    cumplimiento_anio_completo = (
+        round(total_anio_actual / presupuesto_anio_completo * 100, 1) if presupuesto_anio_completo else None
+    )
+    diferencia_anio_completo = (
+        round(total_anio_actual - presupuesto_anio_completo, 2) if presupuesto_anio_completo else None
+    )
     # En modo "año completo" el presupuesto del mes no aplica (se compararia el año
     # entero contra el presupuesto de un solo mes), ya con "% presupuesto {anio}" alcanza.
     presupuesto_mes_actual = None if es_anual else presupuestos_mes.get(mes_actual)
@@ -1820,6 +1832,9 @@ def build_dashboard_data(bodega_sel=None, vendedor_filter=None, username_presupu
         "presupuesto_anio_actual": round(presupuesto_anio_actual, 2) if presupuesto_anio_actual else None,
         "cumplimiento_anio_actual": cumplimiento_anio_actual,
         "diferencia_anio_actual": diferencia_anio_actual,
+        "presupuesto_anio_completo": round(presupuesto_anio_completo, 2) if presupuesto_anio_completo else None,
+        "cumplimiento_anio_completo": cumplimiento_anio_completo,
+        "diferencia_anio_completo": diferencia_anio_completo,
         "presupuesto_mes_actual": round(presupuesto_mes_actual, 2) if presupuesto_mes_actual else None,
         "cumplimiento_mes_actual": cumplimiento_mes_actual,
         "diferencia_mes_actual": diferencia_mes_actual,
@@ -2123,8 +2138,13 @@ def build_pdf_report(data, user):
         ))
     if data.get("presupuesto_anio_actual"):
         elems.append(Paragraph(
-            f"Presupuesto {data['anio_actual']}: ${data['presupuesto_anio_actual']:,.0f} "
+            f"Presupuesto {data['anio_actual']} (meses cargados): ${data['presupuesto_anio_actual']:,.0f} "
             f"({data['cumplimiento_anio_actual']:.0f}% cumplido)", normal
+        ))
+    if data.get("presupuesto_anio_completo"):
+        elems.append(Paragraph(
+            f"Presupuesto anual total {data['anio_actual']}: ${data['presupuesto_anio_completo']:,.0f} "
+            f"({data['cumplimiento_anio_completo']:.0f}% cumplido)", normal
         ))
     elems.append(Spacer(1, 10))
 

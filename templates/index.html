@@ -162,8 +162,14 @@
         </div></div>
         {% if data.presupuesto_anio_actual %}
         <div class="kpi-shell"><div class="kpi-core">
-          <div class="label">% presupuesto {{ data.anio_actual }}</div>
+          <div class="label">% presupuesto {{ data.anio_actual }} (meses cargados)</div>
           <div class="value {{ 'up' if data.cumplimiento_anio_actual >= 100 else '' }}">{{ "%.0f"|format(data.cumplimiento_anio_actual) }}%</div>
+        </div></div>
+        {% endif %}
+        {% if data.presupuesto_anio_completo %}
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">% presupuesto anual total {{ data.anio_actual }}</div>
+          <div class="value {{ 'up' if data.cumplimiento_anio_completo >= 100 else '' }}">{{ "%.0f"|format(data.cumplimiento_anio_completo) }}%</div>
         </div></div>
         {% endif %}
         {% if data.presupuesto_mes_actual %}
