@@ -542,6 +542,112 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=N
     return base
 
 
+@app.route("/80-20")
+@login_required
+def ochenta_veinte():
+    bodega_sel = request.args.get("bodega") or None
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
+    anio_sel = request.args.get("anio") or None
+    data = build_80_20(bodega_sel, vendedor_filter, anio_sel)
+    return render_template("ochenta_veinte.html", data=data, bodega_sel=bodega_sel, vendedor_sel=vendedor_filter)
+
+
+@app.route("/export/pdf/80-20")
+@login_required
+def export_pdf_80_20():
+    bodega_sel = request.args.get("bodega") or None
+    if current_user.rol == "admin":
+        vendedor_filter = request.args.get("vendedor") or None
+    else:
+        vendedor_filter = current_user.username
+    anio_sel = request.args.get("anio") or None
+    data = build_80_20(bodega_sel, vendedor_filter, anio_sel)
+    if not data or data.get("vacio"):
+        flash("No hay datos para exportar todavía.", "error")
+        return redirect(url_for("ochenta_veinte"))
+
+    buffer = build_pdf_report_80_20(data, current_user)
+    filename = f"reporte-80-20-{data['anio_sel']}.pdf"
+    return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
+
+
+def build_80_20(bodega_sel=None, vendedor_filter=None, anio_sel=None):
+    conn = get_conn()
+    df_all = pd.read_sql_query("SELECT * FROM ventas", conn)
+    conn.close()
+    if df_all.empty:
+        return None
+
+    vendedores_disponibles = sorted(v for v in df_all["vendedor"].unique() if v)
+    if vendedor_filter:
+        df_all = df_all[df_all["vendedor"].str.strip().str.lower() == vendedor_filter.strip().lower()]
+        if df_all.empty:
+            return None
+
+    bodegas_disponibles = sorted(b for b in df_all["bodega"].unique() if b)
+    if bodega_sel:
+        df_all = df_all[df_all["bodega"] == bodega_sel]
+    if df_all.empty:
+        return None
+
+    anios_disponibles = sorted(df_all["anio_mes"].str[:4].unique())
+    if anio_sel not in anios_disponibles:
+        anio_sel = anios_disponibles[-1]
+
+    base = {
+        "bodegas_disponibles": bodegas_disponibles,
+        "vendedores_disponibles": vendedores_disponibles,
+        "anios_disponibles": anios_disponibles,
+        "anio_sel": anio_sel,
+    }
+
+    df = df_all[df_all["anio_mes"].str.startswith(anio_sel)]
+    if df.empty:
+        base["vacio"] = True
+        return base
+
+    total = df["monto"].sum()
+    hay_numfact = bool(df["numfact"].astype(bool).any()) if "numfact" in df.columns else False
+    compras_col = ("numfact", "nunique") if hay_numfact else ("fecha", "count")
+
+    resumen = (
+        df.groupby("cliente")
+        .agg(monto=("monto", "sum"), compras=compras_col)
+        .reset_index()
+        .sort_values("monto", ascending=False)
+        .reset_index(drop=True)
+    )
+    resumen["pct"] = (resumen["monto"] / total * 100).round(2) if total else 0
+    resumen["pct_acumulado"] = resumen["pct"].cumsum().round(2)
+
+    total_clientes = len(resumen)
+    idx_80 = resumen.index[resumen["pct_acumulado"] >= 80]
+    n_clientes_80 = int(idx_80[0] + 1) if len(idx_80) else total_clientes
+    pct_clientes_80 = round(n_clientes_80 / total_clientes * 100, 1) if total_clientes else 0
+    monto_acumulado_80 = resumen.iloc[:n_clientes_80]["monto"].sum()
+    pct_monto_80 = round(monto_acumulado_80 / total * 100, 1) if total else 0
+
+    resumen["es_clave"] = resumen.index < n_clientes_80
+    clientes = resumen.round(2).to_dict("records")
+    for i, c in enumerate(clientes, start=1):
+        c["rank"] = i
+
+    base.update({
+        "vacio": False,
+        "total_clientes": total_clientes,
+        "n_clientes_80": n_clientes_80,
+        "pct_clientes_80": pct_clientes_80,
+        "monto_acumulado_80": round(monto_acumulado_80, 2),
+        "pct_monto_80": pct_monto_80,
+        "total_monto": round(total, 2),
+        "clientes": clientes,
+    })
+    return base
+
+
 @app.route("/ciclos-fumigacion")
 @login_required
 def ciclos_fumigacion():
@@ -2290,6 +2396,66 @@ def build_pdf_report_productos(data, user):
         f"Top 5 clientes — {data['anio_sel']}",
         ["Cliente", "Monto"],
         [[c["cliente"], f"${c['monto']:,.0f}"] for c in data["top_clientes"]],
+    )
+
+    doc.build(elems)
+    buffer.seek(0)
+    return buffer
+
+
+def build_pdf_report_80_20(data, user):
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=letter,
+        topMargin=1.5 * cm, bottomMargin=1.5 * cm, leftMargin=1.5 * cm, rightMargin=1.5 * cm,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("TituloReporte", parent=styles["Title"], textColor=colors.HexColor("#3348a8"))
+    h2_style = ParagraphStyle("H2Reporte", parent=styles["Heading2"], textColor=colors.HexColor("#4f5bd5"), spaceBefore=14)
+    normal = styles["BodyText"]
+    elems = []
+
+    def tabla(titulo, headers, filas):
+        elems.append(Paragraph(titulo, h2_style))
+        if not filas:
+            elems.append(Paragraph("Sin datos.", normal))
+            elems.append(Spacer(1, 8))
+            return
+        t = Table([headers] + filas, repeatRows=1, hAlign="LEFT")
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#4f5bd5")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef0fb")]),
+        ]))
+        elems.append(t)
+        elems.append(Spacer(1, 10))
+
+    scope = "Vista completa (todos los empleados)" if user.rol == "admin" else f"Ventas de {user.nombre or user.username}"
+    elems.append(Paragraph("Smart-Ventas — 80/20 de clientes", title_style))
+    elems.append(Paragraph(scope, normal))
+    elems.append(Paragraph(f"Generado el {datetime.now().strftime('%d/%m/%Y %H:%M')}", normal))
+    elems.append(Spacer(1, 12))
+
+    elems.append(Paragraph(f"Resumen — {data['anio_sel']}", h2_style))
+    elems.append(Paragraph(
+        f"{data['n_clientes_80']} de {data['total_clientes']} clientes ({data['pct_clientes_80']:.0f}%) "
+        f"generan ${data['monto_acumulado_80']:,.0f} ({data['pct_monto_80']:.0f}% de ${data['total_monto']:,.0f}).",
+        normal,
+    ))
+    elems.append(Spacer(1, 10))
+
+    filas = []
+    for c in data["clientes"]:
+        filas.append([
+            c["rank"], c["cliente"], f"${c['monto']:,.0f}", f"{c['pct']:.1f}%",
+            f"{c['pct_acumulado']:.1f}%", "Sí" if c["es_clave"] else "",
+        ])
+    tabla(
+        f"Clientes ordenados por venta — {data['anio_sel']}",
+        ["#", "Cliente", "Monto", "%", "% acumulado", "Clave (80%)"],
+        filas,
     )
 
     doc.build(elems)

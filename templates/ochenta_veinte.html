@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>80/20 de clientes · Smart-Ventas</title>
+<link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/icon-32.png') }}">
+<link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='icons/icon-16.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/icon-180.png') }}">
+<meta name="theme-color" content="#2f9ef0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Smart-Ventas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ static_v('style.css') }}">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script src="{{ static_v('interactive.js') }}" defer></script>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>80/20<br><small>Smart-Ventas</small></div>
+  </div>
+  <div class="who">
+    <a class="link" href="{{ url_for('index') }}">Dashboard</a>
+    <a class="link" href="{{ url_for('productos_destacados') }}">Productos clave</a>
+    <a class="link" href="{{ url_for('ventas_vs_presupuesto') }}">Ventas vs presupuesto</a>
+    <a class="link" href="{{ url_for('ciclos_fumigacion') }}">Ciclos de fumigación</a>
+    <a class="link" href="{{ url_for('propuesta_valor') }}">Propuesta de valor</a>
+    <a class="link active" href="{{ url_for('ochenta_veinte') }}">80/20</a>
+  </div>
+</div>
+
+<main>
+  <div class="card" style="font-size:0.82rem;color:var(--muted);">
+    El principio 80/20 (Pareto): aproximadamente el 20% de tus clientes genera el 80% de las ventas. Aquí ves exactamente quiénes son, ordenados de mayor a menor.
+  </div>
+
+  {% if data and (data.anios_disponibles or data.bodegas_disponibles or (current_user.rol == 'admin' and data.vendedores_disponibles|length > 1)) %}
+  <div class="card" style="padding:14px 18px;">
+    <form method="get" action="{{ url_for('ochenta_veinte') }}" class="filter-row" style="flex-wrap:wrap;">
+      {% if data.anios_disponibles %}
+      <label>Año</label>
+      <select name="anio" onchange="this.form.submit()">
+        {% for a in data.anios_disponibles|reverse %}
+        <option value="{{ a }}" {{ 'selected' if a == data.anio_sel else '' }}>{{ a }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      {% if current_user.rol == 'admin' and data.vendedores_disponibles|length > 1 %}
+      <label>Vendedor</label>
+      <select name="vendedor" onchange="this.form.submit()">
+        <option value="">Todos</option>
+        {% for v in data.vendedores_disponibles %}
+        <option value="{{ v }}" {{ 'selected' if v == vendedor_sel else '' }}>{{ v }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      {% if data.bodegas_disponibles %}
+      <label>Bodega</label>
+      <select name="bodega" onchange="this.form.submit()">
+        <option value="">Todas</option>
+        {% for b in data.bodegas_disponibles %}
+        <option value="{{ b }}" {{ 'selected' if b == bodega_sel else '' }}>{{ b }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+    </form>
+  </div>
+  {% endif %}
+
+  {% if not data or data.vacio %}
+    <div class="card empty">
+      Aún no hay ventas cargadas para analizar.
+    </div>
+  {% else %}
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+        <h2 style="margin:0;">Resumen — {{ data.anio_sel }}</h2>
+        <a href="{{ url_for('pdf_viewer', src=url_for('export_pdf_80_20', bodega=bodega_sel, vendedor=vendedor_sel, anio=data.anio_sel), volver=url_for('ochenta_veinte', bodega=bodega_sel, vendedor=vendedor_sel, anio=data.anio_sel), titulo='Reporte 80-20 de clientes') }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;">Exportar PDF</a>
+      </div>
+      <div class="kpi-hero">
+        <div class="label">Clientes clave</div>
+        <div class="value">{{ data.n_clientes_80 }} de {{ data.total_clientes }}</div>
+        <span class="badge-cmp up">
+          {{ "%.0f"|format(data.pct_clientes_80) }}% de tus clientes generan el {{ "%.0f"|format(data.pct_monto_80) }}% de las ventas
+        </span>
+      </div>
+      <div class="kpis kpis-secondary">
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">Ventas de clientes clave</div>
+          <div class="value">${{ "{:,.0f}".format(data.monto_acumulado_80) }}</div>
+        </div></div>
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">Ventas totales {{ data.anio_sel }}</div>
+          <div class="value">${{ "{:,.0f}".format(data.total_monto) }}</div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Clientes ordenados por venta — {{ data.anio_sel }}</h2>
+      <canvas id="chartPareto"></canvas>
+    </div>
+
+    <div class="card">
+      <h2>Todos los clientes — {{ data.anio_sel }}</h2>
+      <div class="admin-table-wrap">
+        <table>
+          <tr>
+            <th>#</th><th>Cliente</th><th class="num">Monto</th><th class="num">%</th><th class="num">% acumulado</th>
+          </tr>
+          {% for c in data.clientes %}
+          <tr{{ ' style="background:var(--accent-soft);"' | safe if c.es_clave else '' }}>
+            <td>{{ c.rank }}</td>
+            <td>{{ c.cliente }}{% if c.es_clave %} <span class="badge">clave</span>{% endif %}</td>
+            <td class="num">${{ "{:,.0f}".format(c.monto) }}</td>
+            <td class="num">{{ "%.1f"|format(c.pct) }}%</td>
+            <td class="num">{{ "%.1f"|format(c.pct_acumulado) }}%</td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+
+    <script>
+      const clientesPareto = {{ data.clientes | tojson }};
+      const topChart = clientesPareto.slice(0, 20);
+      const axisColor = '#9297aa', gridColor = 'rgba(255,255,255,0.08)';
+
+      new Chart(document.getElementById('chartPareto'), {
+        data: {
+          labels: topChart.map(c => c.cliente),
+          datasets: [
+            {
+              type: 'bar',
+              label: 'Monto',
+              data: topChart.map(c => c.monto),
+              backgroundColor: topChart.map(c => c.es_clave ? '#2f9ef0' : 'rgba(146,151,170,0.35)'),
+              borderRadius: 4,
+              yAxisID: 'y',
+            },
+            {
+              type: 'line',
+              label: '% acumulado',
+              data: topChart.map(c => c.pct_acumulado),
+              borderColor: '#27c97a',
+              backgroundColor: '#27c97a',
+              tension: 0.25,
+              yAxisID: 'y1',
+            },
+          ],
+        },
+        options: {
+          plugins: { legend: { labels: { color: axisColor } } },
+          scales: {
+            x: { ticks: { color: axisColor, autoSkip: false, maxRotation: 60, minRotation: 40 }, grid: { color: gridColor } },
+            y: { position: 'left', ticks: { color: axisColor }, grid: { color: gridColor } },
+            y1: {
+              position: 'right', min: 0, max: 100,
+              ticks: { color: axisColor, callback: v => v + '%' },
+              grid: { display: false },
+            },
+          },
+        },
+      });
+    </script>
+  {% endif %}
+</main>
+</body>
+</html>
