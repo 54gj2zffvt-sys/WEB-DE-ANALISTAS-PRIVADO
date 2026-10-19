@@ -467,6 +467,10 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=N
         .sort_values("monto", ascending=False)
     )
     resumen_producto["pct"] = (resumen_producto["monto"] / total * 100).round(1) if total else 0
+    resumen_producto["precio_promedio"] = (resumen_producto["monto"] / resumen_producto["litros"]).round(2)
+    resumen_producto["precio_promedio"] = resumen_producto["precio_promedio"].astype(object).where(
+        resumen_producto["litros"] > 0, None
+    )
     resumen_producto["familia"] = resumen_producto["familia"].str.title()
 
     if comparar_anio:
@@ -2374,12 +2378,15 @@ def build_pdf_report_productos(data, user):
             elems.append(Paragraph(f"{data['comparar_anio']} no tiene ventas de estos productos.", normal))
     elems.append(Spacer(1, 10))
 
-    headers_prod = ["Producto", "%", "Litros", "Monto"]
+    headers_prod = ["Producto", "%", "Litros", "Monto", "Precio promedio"]
     if data.get("comparar_anio"):
         headers_prod += [f"Litros {data['comparar_anio']}", f"Monto {data['comparar_anio']}", "Variación"]
     filas_prod = []
     for p in data["resumen_producto"]:
-        fila = [p["familia"], f"{p['pct']:.1f}%", f"{p['litros']:,.0f}", f"${p['monto']:,.0f}"]
+        fila = [
+            p["familia"], f"{p['pct']:.1f}%", f"{p['litros']:,.0f}", f"${p['monto']:,.0f}",
+            f"${p['precio_promedio']:,.2f}" if p.get("precio_promedio") is not None else "—",
+        ]
         if data.get("comparar_anio"):
             fila.append(f"{p['litros_comparacion']:,.0f}" if p.get("litros_comparacion") is not None else "—")
             fila.append(f"${p['monto_comparacion']:,.0f}" if p.get("monto_comparacion") is not None else "—")

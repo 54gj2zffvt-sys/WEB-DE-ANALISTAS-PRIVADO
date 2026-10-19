@@ -128,7 +128,7 @@
 
     <script>
       const clientesPareto = {{ data.clientes | tojson }};
-      const topChart = clientesPareto.slice(0, 20);
+      const topChart = clientesPareto.slice(0, 10);
       const axisColor = '#9297aa', gridColor = 'rgba(255,255,255,0.08)';
 
       new Chart(document.getElementById('chartPareto'), {

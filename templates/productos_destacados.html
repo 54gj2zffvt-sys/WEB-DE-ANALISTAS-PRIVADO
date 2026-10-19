@@ -125,7 +125,7 @@
       <h2>Resumen por producto — {{ data.anio_sel }}{% if data.comparar_anio %} vs {{ data.comparar_anio }}{% endif %}</h2>
       <table>
         <tr>
-          <th>Producto</th><th class="num">%</th><th class="num">Litros</th><th class="num">Monto</th>
+          <th>Producto</th><th class="num">%</th><th class="num">Litros</th><th class="num">Monto</th><th class="num">Precio promedio</th>
           {% if data.comparar_anio %}
           <th class="num" style="color:var(--muted);">Litros {{ data.comparar_anio }}</th>
           <th class="num" style="color:var(--muted);">Monto {{ data.comparar_anio }}</th>
@@ -138,6 +138,7 @@
           <td class="num">{{ "%.1f"|format(p.pct) }}%</td>
           <td class="num">{{ "{:,.0f}".format(p.litros) }}</td>
           <td class="num">${{ "{:,.0f}".format(p.monto) }}</td>
+          <td class="num">{{ "${:,.2f}".format(p.precio_promedio) if p.precio_promedio is not none else "—" }}</td>
           {% if data.comparar_anio %}
           <td class="num" style="color:var(--muted);">{{ "{:,.0f}".format(p.litros_comparacion) if p.litros_comparacion is not none else "—" }}</td>
           <td class="num" style="color:var(--muted);">{{ "${:,.0f}".format(p.monto_comparacion) if p.monto_comparacion is not none else "—" }}</td>
@@ -154,6 +155,7 @@
           <td class="num">100.0%</td>
           <td class="num">{{ "{:,.0f}".format(data.total_litros) }}</td>
           <td class="num">${{ "{:,.0f}".format(data.total_monto) }}</td>
+          <td class="num">{{ "${:,.2f}".format(data.total_monto / data.total_litros) if data.total_litros else "—" }}</td>
           {% if data.comparar_anio %}
           <td class="num" style="color:var(--muted);">{{ "{:,.0f}".format(data.total_litros_comparacion) if data.total_litros_comparacion is not none else "—" }}</td>
           <td class="num" style="color:var(--muted);">{{ "${:,.0f}".format(data.total_comparacion) if data.total_comparacion is not none else "—" }}</td>
