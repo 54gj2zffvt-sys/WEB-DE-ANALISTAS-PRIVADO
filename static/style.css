@@ -96,6 +96,13 @@ main {
   padding: 18px 16px 10px;
 }
 
+.greeting {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  margin: 2px 2px 16px;
+}
+
 .card {
   background: var(--surface);
   border: 1px solid var(--border);

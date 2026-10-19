@@ -39,6 +39,8 @@
 </div>
 
 <main>
+  <div class="greeting">Hola, {{ current_user.nombre or current_user.username }} 👋</div>
+
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% for category, msg in messages %}
       <div class="flash {{ category }}">{{ msg }}</div>
