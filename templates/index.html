@@ -422,27 +422,35 @@
         });
       }
 
-      new Chart(document.getElementById('chartMensual'), {
-        type: 'line',
-        data: {
-          labels: mensual.map(m => m.mes_nombre),
-          datasets: [{
-            label: 'Ventas ($)',
-            data: mensual.map(m => m.monto),
-            borderColor: '#2f9ef0',
-            backgroundColor: 'rgba(47,158,240,0.15)',
-            fill: true,
-            tension: 0.35
-          }]
-        },
-        options: {
-          plugins: { legend: { display: false } },
-          scales: {
-            x: { ticks: { color: axisColor }, grid: { color: gridColor } },
-            y: { ticks: { color: axisColor }, grid: { color: gridColor } }
+      (() => {
+        const datosMensual = mensual.map(m => m.monto);
+        const minMensual = Math.min(...datosMensual);
+        const maxMensual = Math.max(...datosMensual);
+        const rangoMensual = maxMensual - minMensual;
+        const pisoMensual = Math.max(0, minMensual - rangoMensual * 0.6);
+
+        new Chart(document.getElementById('chartMensual'), {
+          type: 'line',
+          data: {
+            labels: mensual.map(m => m.mes_nombre),
+            datasets: [{
+              label: 'Ventas ($)',
+              data: datosMensual,
+              borderColor: '#2f9ef0',
+              backgroundColor: 'rgba(47,158,240,0.15)',
+              fill: true,
+              tension: 0.35
+            }]
+          },
+          options: {
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { ticks: { color: axisColor }, grid: { color: gridColor } },
+              y: { suggestedMin: pisoMensual, ticks: { color: axisColor }, grid: { color: gridColor } }
+            }
           }
-        }
-      });
+        });
+      })();
 
       new Chart(document.getElementById('chartProductos'), {
         type: 'bar',

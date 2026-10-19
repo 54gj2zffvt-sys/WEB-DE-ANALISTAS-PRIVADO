@@ -14,6 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ static_v('style.css') }}">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 <script src="{{ static_v('interactive.js') }}" defer></script>
 </head>
 <body>
@@ -138,6 +139,15 @@
     {% endif %}
   </div>
 
+  {% if total_presupuesto %}
+  <div class="card">
+    <h2>Presupuesto vs venta real — {{ anio_sel }}</h2>
+    <div style="height:280px;">
+      <canvas id="chartPresupuesto"></canvas>
+    </div>
+  </div>
+  {% endif %}
+
   {% if comparar_anio and meses_comparacion %}
   <div class="section-divider">🔁 Comparación de años</div>
   <div class="kpi-hero">
@@ -187,6 +197,42 @@
     </div>
   </div>
   {% endif %}
+
+  <script>
+    const mesesAnio = {{ meses_anio | tojson }};
+    const axisColor = '#9297aa', gridColor = 'rgba(255,255,255,0.08)';
+
+    const elChartPresupuesto = document.getElementById('chartPresupuesto');
+    if (elChartPresupuesto) {
+      new Chart(elChartPresupuesto, {
+        type: 'bar',
+        data: {
+          labels: mesesAnio.map(m => m.mes_nombre),
+          datasets: [
+            {
+              label: 'Venta real',
+              data: mesesAnio.map(m => m.tiene_venta_real ? m.monto : null),
+              backgroundColor: '#27c97a',
+              borderRadius: 6
+            },
+            {
+              label: 'Presupuesto',
+              data: mesesAnio.map(m => m.presupuesto),
+              backgroundColor: '#2f9ef0',
+              borderRadius: 6
+            }
+          ]
+        },
+        options: {
+          plugins: { legend: { display: true, labels: { color: axisColor } } },
+          scales: {
+            x: { ticks: { color: axisColor }, grid: { color: gridColor } },
+            y: { ticks: { color: axisColor }, grid: { color: gridColor } }
+          }
+        }
+      });
+    }
+  </script>
 
   {% endif %}
 </main>
