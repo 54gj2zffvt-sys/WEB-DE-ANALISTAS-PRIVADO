@@ -102,6 +102,11 @@
         <div class="kpi-shell"><div class="kpi-core">
           <div class="label">Ventas totales ($)</div>
           <div class="value">${{ "{:,.0f}".format(data.total_monto) }}</div>
+          {% if data.pct_del_total_anio is not none %}
+          <div style="font-size:0.68rem;color:var(--muted);margin-top:3px;">
+            {{ "%.1f"|format(data.pct_del_total_anio) }}% de las ventas totales de {{ data.anio_sel }}
+          </div>
+          {% endif %}
         </div></div>
         <div class="kpi-shell"><div class="kpi-core">
           <div class="label">Litros totales</div>

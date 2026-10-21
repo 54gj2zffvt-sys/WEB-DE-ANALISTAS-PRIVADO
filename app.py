@@ -530,6 +530,11 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=N
     encontrados = set(resumen_producto["familia"].str.lower())
     no_encontrados = [p for p in buscados if p.lower() not in encontrados]
 
+    # Cuanto representan estos productos clave sobre el total de ventas del
+    # año (todos los productos, no solo los buscados), para dimensionar su peso.
+    total_general_anio = df["monto"].sum()
+    pct_del_total_anio = round(total / total_general_anio * 100, 1) if total_general_anio else None
+
     base.update({
         "vacio": False,
         "no_encontrados": no_encontrados,
@@ -537,6 +542,8 @@ def build_productos_destacados(bodega_sel=None, vendedor_filter=None, anio_sel=N
         "mensual": mensual.round(2).to_dict("records"),
         "top_clientes": top_clientes.round(2).to_dict("records"),
         "total_monto": round(total, 2),
+        "total_general_anio": round(total_general_anio, 2),
+        "pct_del_total_anio": pct_del_total_anio,
         "total_litros": round(total_litros_actual, 1),
         "total_comparacion": round(total_comparacion, 2) if comparar_anio else None,
         "total_litros_comparacion": round(total_litros_comparacion, 1) if comparar_anio else None,
@@ -2401,6 +2408,11 @@ def build_pdf_report_productos(data, user):
 
     elems.append(Paragraph(f"Resumen general — {data['anio_sel']}", h2_style))
     elems.append(Paragraph(f"Ventas totales: ${data['total_monto']:,.0f}", normal))
+    if data.get("pct_del_total_anio") is not None:
+        elems.append(Paragraph(
+            f"({data['pct_del_total_anio']:.1f}% de las ventas totales de {data['anio_sel']}: "
+            f"${data['total_general_anio']:,.0f})", normal
+        ))
     elems.append(Paragraph(f"Litros totales: {data['total_litros']:,.0f} L", normal))
     if data.get("comparar_anio"):
         if data.get("total_comparacion"):
