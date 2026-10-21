@@ -35,6 +35,14 @@
     {% endfor %}
   {% endwith %}
 
+  <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+    <div>
+      <h2 style="margin:0 0 4px;">Respaldo de la base de datos</h2>
+      <p style="font-size:0.78rem;color:var(--muted);margin:0;">Descarga una copia completa (ventas, presupuestos, usuarios) por si algo falla.</p>
+    </div>
+    <a href="{{ url_for('admin_backup_db') }}" class="btn secondary" style="padding:8px 14px;font-size:0.8rem;white-space:nowrap;">Descargar respaldo</a>
+  </div>
+
   <div class="card">
     <h2>Nuevo empleado</h2>
     <form method="post" action="{{ url_for('admin_usuarios') }}" class="upload-row">

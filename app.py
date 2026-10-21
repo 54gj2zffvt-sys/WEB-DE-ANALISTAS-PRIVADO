@@ -1588,6 +1588,15 @@ def admin_debug_numfact():
     return "<pre>" + html_mod.escape("\n".join(lineas)) + "</pre>"
 
 
+@app.route("/admin/backup-db")
+@admin_required
+def admin_backup_db():
+    """Descarga una copia cruda del archivo .db (toda la base de datos: ventas,
+    presupuestos, usuarios, lotes) para tener un respaldo manual."""
+    filename = f"respaldo-smart-ventas-{datetime.now().strftime('%Y%m%d-%H%M')}.db"
+    return send_file(DB_PATH, as_attachment=True, download_name=filename, mimetype="application/octet-stream")
+
+
 @app.route("/admin/usuarios", methods=["GET", "POST"])
 @admin_required
 def admin_usuarios():
