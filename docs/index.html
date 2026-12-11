@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart-Ventas (sin servidor)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>Smart-Ventas<br><small>100% en tu navegador — nada se sube a ningún servidor</small></div>
+  </div>
+</div>
+
+<main>
+  <div class="card">
+    <p style="font-size:0.82rem;color:var(--muted);margin:0;">
+      Esta versión no tiene servidor: tu Excel se lee aquí mismo en el navegador, los cálculos se hacen aquí, y lo único que se guarda es en <strong>este dispositivo</strong> (para no tener que volver a subir el archivo cada vez). Nada se envía a ningún lado.
+    </p>
+  </div>
+
+  <div id="flashArea"></div>
+
+  <div class="card">
+    <h2>1. Cargar presupuesto anual (opcional, antes que las ventas)</h2>
+    <p style="font-size:0.76rem;color:var(--muted);margin:0 0 10px;">
+      Columnas del Excel: <b>Mes</b> (formato 2025-01, o nombre de mes + columna <b>Año</b>) y <b>Presupuesto</b> en dólares.
+    </p>
+    <form id="formPresupuesto" class="upload-row" style="flex-direction:row;flex-wrap:wrap;gap:10px;">
+      <input type="file" id="inputPresupuesto" accept=".xlsx,.xls" style="flex:1;min-width:160px;">
+      <button type="submit" class="btn">Cargar presupuesto <span class="icon-circle">↑</span></button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>2. Cargar tu archivo de ventas</h2>
+    <form id="formVentas" class="upload-row" style="flex-direction:row;flex-wrap:wrap;gap:10px;">
+      <input type="file" id="inputVentas" accept=".xlsx,.xls" style="flex:1;min-width:160px;">
+      <button type="submit" class="btn">Subir y analizar <span class="icon-circle">↑</span></button>
+    </form>
+    <p style="font-size:0.75rem;color:var(--muted);margin:12px 0 0;">
+      Columnas esperadas: Fecha, Cliente, Producto, Cantidad, Monto. Opcionales: Bodega, Categoría, Vendedor, NumFact, Hacienda/Finca, Equivalencia (para litros).
+    </p>
+  </div>
+
+  <div id="empty" class="card empty">Sube tu archivo de ventas para ver tu dashboard.</div>
+
+  <div id="dashboard" style="display:none;">
+    <div class="section-divider">📅 Detalle por mes</div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+        <div class="filter-row" style="margin:0;">
+          <label style="margin:0;">Mes</label>
+          <select id="selectorMes"></select>
+        </div>
+      </div>
+
+      <div class="kpi-hero">
+        <div class="label" id="heroLabel">Ventas del mes</div>
+        <div class="value" id="heroValue">$0</div>
+        <span class="badge-cmp" id="heroBadge"></span>
+        <div><span class="badge-cmp" id="heroPresupuesto" style="margin-top:8px;"></span></div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">Clientes activos</div>
+          <div class="value" id="kpiClientes">0</div>
+        </div></div>
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label">Productos vendidos</div>
+          <div class="value" id="kpiProductos">0</div>
+        </div></div>
+        <div class="kpi-shell"><div class="kpi-core">
+          <div class="label" id="kpiVentasAnioLabel">Ventas totales</div>
+          <div class="value" id="kpiVentasAnio">$0</div>
+        </div></div>
+        <div class="kpi-shell" id="kpiPresupuestoAnioWrap" style="display:none;"><div class="kpi-core">
+          <div class="label">% presupuesto anual total</div>
+          <div class="value" id="kpiPresupuestoAnio">0%</div>
+          <div style="font-size:0.68rem;color:var(--muted);margin-top:3px;">
+            Presupuesto anual − venta real: <strong id="kpiDiferencia">$0</strong>
+          </div>
+        </div></div>
+      </div>
+    </div>
+
+    <details class="card" open>
+      <summary>🧠 Lectura del analista</summary>
+      <ul class="insights" id="insightsList"></ul>
+    </details>
+
+    <details class="card" open>
+      <summary id="tituloMensual">Ventas mes a mes</summary>
+      <canvas id="chartMensual"></canvas>
+      <div class="admin-table-wrap">
+        <table>
+          <thead id="tablaMensualHead"></thead>
+          <tbody id="tablaMensualBody"></tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="card" open>
+      <summary id="tituloProductos">Top productos</summary>
+      <div class="admin-table-wrap">
+        <table>
+          <thead id="tablaProductosHead"></thead>
+          <tbody id="tablaProductosBody"></tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="card" open>
+      <summary id="tituloClientes">Top clientes</summary>
+      <div class="admin-table-wrap">
+        <table>
+          <tr><th>Cliente</th><th class="num">Facturas</th><th class="num">Monto</th></tr>
+        </table>
+        <table>
+          <tbody id="tablaClientesBody"></tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="card" id="cardInactivos" open>
+      <summary id="tituloInactivos">Clientes que no compraron</summary>
+      <p id="inactivosVacio" style="color:var(--muted);font-size:0.85rem;">Todos los clientes históricos compraron en este período 🎉</p>
+      <table id="tablaInactivos" style="display:none;">
+        <tr><th>Cliente</th><th class="num">Histórico</th></tr>
+        <tbody id="tablaInactivosBody"></tbody>
+      </table>
+    </details>
+
+    <details class="card" id="cardNuevos" open>
+      <summary id="tituloNuevos">Clientes nuevos</summary>
+      <p id="nuevosBadges"></p>
+    </details>
+
+    <details class="card">
+      <summary>Archivos cargados (en este dispositivo)</summary>
+      <ul class="lote-list" id="listaLotes"></ul>
+      <button type="button" class="btn danger-outline" id="btnBorrarTodo" style="margin-top:12px;">Borrar todos los datos de este dispositivo</button>
+    </details>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
